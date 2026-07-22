@@ -7,6 +7,7 @@ import type {
   MetaConnection,
   MetaInsightRow,
   MetaInsightSyncResult,
+  CompetitorAdSnapshot,
 } from '@forma/contracts'
 import type {
   ApiList,
@@ -484,6 +485,36 @@ export const marketingApi = {
       body: JSON.stringify(input),
     })
     return value
+  },
+
+  async listCompetitorAds(brandId: string) {
+    const value = await request<{ ads: CompetitorAdSnapshot[] }>(`/api/brands/${brandId}/meta/competitor-ads`)
+    return value.ads
+  },
+
+  async importCompetitorAd(brandId: string, input: {
+    competitorName: string
+    url?: string
+    snapshotUrl?: string
+    bodies?: string[]
+    platforms?: string[]
+    pageId?: string
+    adArchiveId?: string
+    notes?: string
+    country?: string
+    active?: boolean
+  }) {
+    const value = await request<{ ad: CompetitorAdSnapshot }>(`/api/brands/${brandId}/meta/competitor-ads/import`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return value.ad
+  },
+
+  async deleteCompetitorAd(brandId: string, adId: string) {
+    await request<{ deleted: boolean; id: string }>(`/api/brands/${brandId}/meta/competitor-ads/${adId}`, {
+      method: 'DELETE',
+    })
   },
 }
 

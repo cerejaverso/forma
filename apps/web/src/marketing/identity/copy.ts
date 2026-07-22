@@ -26,8 +26,17 @@ export const identityCopy = {
     reauth: 'Reautenticação necessária. Tokens ou permissões expiraram.',
     revoked: 'Conexão revogada. Conecte de novo para sincronizar métricas.',
     insightsEyebrow: 'Métricas da sua conta Meta',
-    insightsEmpty: 'Sem insights sincronizados ainda. Só a conta conectada entrega spend, CTR, CPM e ROAS.',
-    insightsEmptyMock: 'Sem insights sincronizados. Só a conta conectada entrega spend, CTR, CPM e ROAS.',
+    insightsEmpty:
+      'Sem insights sincronizados ainda. Spend, CTR, CPM e ROAS vêm só da conta Meta conectada — nunca de concorrente.',
+    insightsEmptyMock:
+      'Sem insights sincronizados. Spend, CTR, CPM e ROAS vêm só da conta conectada (mock) — nunca de concorrente.',
+    insightsHint:
+      'Sincroniza métricas da conta conectada (últimos 30 dias). Não inclui ROAS nem gasto de concorrente.',
+    insightsHintMock:
+      'Mock: grava fixture de métricas owned em memória para o intervalo pedido. Sem chamada à Meta.',
+    syncInsightsCta: 'Sincronizar insights',
+    syncInsightsCtaMock: 'Sincronizar insights (mock)',
+    syncInsightsBusy: 'Sincronizando…',
     connectCta: 'Conectar Meta (somente leitura)',
     connectCtaMock: 'Simular conexão (mock)',
     disconnectCta: 'Desconectar',
@@ -49,7 +58,7 @@ export const identityCopy = {
     empty: 'Nenhum anúncio de concorrente listado.',
     emptyMock: 'Nenhum anúncio de concorrente neste mock.',
     localOnly:
-      'Nesta versão a lista fica só neste navegador (sem API HTTP). Badges continuam honestos: público vs assistido.',
+      'Workbench: lista só em memória. Em produção a lista vem da API (importação assistida).',
     importCta: 'Importar anúncio assistido',
     importCtaMock: 'Importar anúncio assistido (mock)',
     importHint: 'Cola URL da Ad Library ou um snapshot mínimo. A origem será sempre “importação assistida”.',

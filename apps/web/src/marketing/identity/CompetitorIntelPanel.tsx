@@ -13,7 +13,7 @@ type Props = {
 
 /**
  * Competitor Intel — transparência pública ≠ métricas da conta; sem ROAS de concorrente.
- * Em produção HTTP a lista ainda é local até existir API.
+ * Produção HTTP: GET/POST/DELETE `/api/brands/:id/meta/competitor-ads`.
  */
 export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props) {
   const [ads, setAds] = useState<CompetitorAdSnapshot[]>(initialAds)
@@ -94,7 +94,7 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
       <p className="mk-muted">{copy.coverageBr}</p>
       <p className="mk-muted">{copy.neverRoas}</p>
       <p className="mk-muted">{copy.scaleProxyNote}</p>
-      {!isMock ? <p className="mk-muted">{copy.localOnly}</p> : null}
+      {isMock ? <p className="mk-muted">{copy.localOnly}</p> : null}
 
       <form className="mk-stack" onSubmit={onImport}>
         <p className="mk-eyebrow">{copy.importHint}</p>

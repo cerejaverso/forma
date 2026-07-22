@@ -19,12 +19,14 @@ import {
   loginRequestSchema,
   registerRequestSchema,
   adminSetRoleRequestSchema,
+  competitorAdSnapshotSchema,
   metaConnectedAssetsSchema,
   metaConnectScopeSchema,
   metaInsightSyncResultSchema,
   type BrandProfileDraft,
   type CampaignPlacementPreset,
   type CampaignResourceRole,
+  type CompetitorAdSnapshot,
   type GenerationAspectRatio,
   type ImageGenerationRequest,
   type ImageGenerationResponse,
@@ -95,6 +97,8 @@ import {
   createPendingConnection,
   disconnectConnection,
 } from './meta/connection-service.js'
+import { importAssistedCompetitorAd } from './meta/assisted-import.js'
+import { CompetitorAdsRepository } from './meta/competitor-ads-repository.js'
 import { MetaConnectRepository } from './meta/meta-connect-repository.js'
 import { MetaInsightsRepository } from './meta/meta-insights-repository.js'
 import {
@@ -128,6 +132,7 @@ export type CreateAppOptions = {
   brandProfileRepository?: BrandProfileRepository
   metaConnectRepository?: MetaConnectRepository
   metaInsightsRepository?: MetaInsightsRepository
+  competitorAdsRepository?: CompetitorAdsRepository
   /** Injectable Insights client — use FakeInsightsClient in tests; never hit real Meta network. */
   insightsClient?: InsightsClient
   metaOAuthSessionStore?: MetaOAuthSessionStore
@@ -163,6 +168,31 @@ const metaInsightsSyncRequestSchema = z.object({
   (value) => value.dateStart <= value.dateStop,
   { message: 'dateStart deve ser anterior ou igual a dateStop.', path: ['dateStart'] },
 )
+
+const competitorAdImportRequestSchema = z.object({
+  competitorName: z.string().trim().min(1).max(200),
+  country: z.string().trim().min(2).max(8).optional(),
+  url: z.string().trim().min(1).max(2_048).optional(),
+  bodies: z.array(z.string().trim().min(1).max(4_000)).max(10).optional(),
+  platforms: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+  pageId: z.string().trim().max(64).optional(),
+  adArchiveId: z.string().trim().max(64).optional(),
+  deliveryStart: z.string().trim().max(40).optional(),
+  deliveryStop: z.string().trim().max(40).nullable().optional(),
+  active: z.boolean().optional(),
+  notes: z.string().trim().max(1_000).optional(),
+  snapshotUrl: z.string().trim().url().max(2_048).optional(),
+}).strict().refine(
+  (value) => Boolean(value.url) || Boolean(value.adArchiveId) || (value.bodies?.length ?? 0) > 0,
+  {
+    message: 'Informe uma URL da Ad Library ou campos mínimos (adArchiveId / bodies).',
+    path: ['url'],
+  },
+)
+
+function serializeCompetitorAd(snapshot: CompetitorAdSnapshot) {
+  return competitorAdSnapshotSchema.parse(snapshot)
+}
 
 function serializeMetaInsightSyncResult(result: MetaInsightSyncResult) {
   return metaInsightSyncResultSchema.parse(result)
@@ -205,6 +235,28 @@ class ApiRouteError extends Error {
     this.code = code
     this.retryable = options.retryable ?? false
     this.details = options.details
+  }
+}
+
+const COMPETITOR_PERFORMANCE_CLAIM =
+  /\b(roas|gasto\s+exato|gasto\s+exacto|escala\s+confirmada|confirmed[_\s-]?spend)\b/i
+
+function assertNoCompetitorPerformanceClaims(input: {
+  competitorName: string
+  bodies?: string[]
+  notes?: string
+}) {
+  const blob = [
+    input.competitorName,
+    input.notes ?? '',
+    ...(input.bodies ?? []),
+  ].join(' ')
+  if (COMPETITOR_PERFORMANCE_CLAIM.test(blob)) {
+    throw new ApiRouteError(
+      422,
+      'COMPETITOR_PERFORMANCE_CLAIM_FORBIDDEN',
+      'Importação rejeitada: não invente ROAS ou gasto exato de concorrente. Use transparência pública ou importação assistida sem métricas de performance.',
+    )
   }
 }
 
@@ -571,6 +623,8 @@ export function createApp(options: CreateAppOptions = {}) {
     ?? (options.database ? new MetaConnectRepository(options.database) : undefined)
   const metaInsightsRepository = options.metaInsightsRepository
     ?? (options.database ? new MetaInsightsRepository(options.database) : undefined)
+  const competitorAdsRepository = options.competitorAdsRepository
+    ?? (options.database ? new CompetitorAdsRepository(options.database) : undefined)
   const insightsClient = options.insightsClient
   const metaOAuthSessionStore = options.metaOAuthSessionStore ?? new MetaOAuthSessionStore()
   const creativeService = options.imageService && repository && assetStore
@@ -1632,6 +1686,90 @@ export function createApp(options: CreateAppOptions = {}) {
       connectionId: connection.id,
       rows: rows.filter((row) => row.accountScope === 'owned'),
     })
+  })
+
+  app.post('/api/brands/:id/meta/competitor-ads/import', async (c) => {
+    if (!repository || !competitorAdsRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const body = await parseJson(c, competitorAdImportRequestSchema)
+    assertNoCompetitorPerformanceClaims(body)
+
+    const now = new Date().toISOString()
+    let snapshot: CompetitorAdSnapshot
+    try {
+      snapshot = importAssistedCompetitorAd({
+        brandId: brand.id,
+        competitorName: body.competitorName,
+        country: body.country ?? 'BR',
+        now,
+        id: `cad_${randomUUID().replaceAll('-', '').slice(0, 24)}`,
+        url: body.url,
+        json: {
+          bodies: body.bodies,
+          platforms: body.platforms,
+          pageId: body.pageId,
+          adArchiveId: body.adArchiveId,
+          deliveryStart: body.deliveryStart,
+          deliveryStop: body.deliveryStop,
+          active: body.active,
+          notes: body.notes,
+          snapshotUrl: body.snapshotUrl,
+        },
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Falha na importação assistida.'
+      throw new ApiRouteError(422, 'ASSISTED_IMPORT_INVALID', message)
+    }
+
+    // Defense-in-depth: HTTP import is always assisted_import (never ads_archive_api).
+    snapshot = competitorAdSnapshotSchema.parse({
+      ...snapshot,
+      source: 'assisted_import',
+    })
+    assertNoCompetitorPerformanceClaims({
+      competitorName: snapshot.competitorName,
+      bodies: snapshot.bodies,
+      notes: snapshot.notes,
+    })
+
+    const saved = await competitorAdsRepository.save(snapshot)
+    return c.json({ ad: serializeCompetitorAd(saved) }, 201)
+  })
+
+  app.get('/api/brands/:id/meta/competitor-ads', async (c) => {
+    if (!repository || !competitorAdsRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const ads = await competitorAdsRepository.listByBrandId(brand.id)
+    return c.json({ ads: ads.map(serializeCompetitorAd) })
+  })
+
+  app.delete('/api/brands/:id/meta/competitor-ads/:adId', async (c) => {
+    if (!repository || !competitorAdsRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const adId = c.req.param('adId')
+    const deleted = await competitorAdsRepository.deleteByBrandId(brand.id, adId)
+    if (!deleted) {
+      throw new ApiRouteError(404, 'COMPETITOR_AD_NOT_FOUND', 'Anúncio concorrente não encontrado.')
+    }
+    return c.json({ deleted: true, id: adId })
   })
 
   app.get('/api/brands/:id/assets', async (c) => {

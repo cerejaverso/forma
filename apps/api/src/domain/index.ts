@@ -50,6 +50,8 @@ export { MetaConnectRepository } from '../meta/meta-connect-repository.js'
 export { MetaInsightsRepository } from '../meta/meta-insights-repository.js'
 export type { ListInsightsFilters } from '../meta/meta-insights-repository.js'
 
+export { CompetitorAdsRepository } from '../meta/competitor-ads-repository.js'
+
 export {
   InMemoryMetaTokenStore,
   redactToken,

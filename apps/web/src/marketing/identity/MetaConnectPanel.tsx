@@ -13,6 +13,15 @@ type Props = {
   initialInsights?: MetaInsightSyncResult | null
 }
 
+/** Last N calendar days as YYYY-MM-DD (inclusive end = today UTC). */
+function ownedInsightsDateRange(days = 30): { dateStart: string; dateStop: string } {
+  const stop = new Date()
+  const start = new Date(stop)
+  start.setUTCDate(stop.getUTCDate() - (days - 1))
+  const iso = (d: Date) => d.toISOString().slice(0, 10)
+  return { dateStart: iso(start), dateStop: iso(stop) }
+}
+
 function statusLabel(status: MetaConnection['status'] | undefined, copy: typeof identityCopy.metaConnect, isMock: boolean) {
   switch (status) {
     case 'connected':
@@ -42,6 +51,7 @@ export function MetaConnectPanel({
   const [connection, setConnection] = useState<MetaConnection | null>(initialConnection)
   const [insights, setInsights] = useState<MetaInsightSyncResult | null>(initialInsights)
   const [busy, setBusy] = useState(false)
+  const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [oauthState, setOauthState] = useState('')
   const [accessToken, setAccessToken] = useState('')
@@ -150,8 +160,25 @@ export function MetaConnectPanel({
     }
   }
 
+  async function syncInsights() {
+    setSyncing(true)
+    setError(null)
+    try {
+      const range = ownedInsightsDateRange(30)
+      const next = await client.syncOwnedInsights(brandId, { ...range, level: 'campaign' })
+      setInsights(next)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao sincronizar insights da conta conectada.')
+    } finally {
+      setSyncing(false)
+    }
+  }
+
   const row = insights?.rows[0]
-  const canDisconnect = connection?.status === 'connected' || connection?.status === 'pending' || connection?.status === 'needs_reauth'
+  const warnings = insights?.warnings ?? []
+  const isConnected = connection?.status === 'connected'
+  const canDisconnect = isConnected || connection?.status === 'pending' || connection?.status === 'needs_reauth'
+  const actionsBusy = busy || syncing
 
   return (
     <section className="mk-panel mk-reveal" aria-labelledby="identity-meta-connect-title">
@@ -175,14 +202,24 @@ export function MetaConnectPanel({
       ) : null}
 
       <div className="mk-page-actions">
-        <button type="button" className="mk-button mk-button--secondary" onClick={() => void refresh()} disabled={busy}>
+        <button type="button" className="mk-button mk-button--secondary" onClick={() => void refresh()} disabled={actionsBusy}>
           Atualizar status
         </button>
-        <button type="button" className="mk-button mk-button--primary" onClick={() => void connect()} disabled={busy}>
+        <button type="button" className="mk-button mk-button--primary" onClick={() => void connect()} disabled={actionsBusy}>
           {isMock ? copy.connectCtaMock : copy.connectCta}
         </button>
+        {isConnected ? (
+          <button
+            type="button"
+            className="mk-button mk-button--secondary"
+            onClick={() => void syncInsights()}
+            disabled={actionsBusy}
+          >
+            {syncing ? copy.syncInsightsBusy : isMock ? copy.syncInsightsCtaMock : copy.syncInsightsCta}
+          </button>
+        ) : null}
         {canDisconnect && !isMock ? (
-          <button type="button" className="mk-button mk-button--quiet" onClick={() => void disconnect()} disabled={busy}>
+          <button type="button" className="mk-button mk-button--quiet" onClick={() => void disconnect()} disabled={actionsBusy}>
             {copy.disconnectCta}
           </button>
         ) : null}
@@ -223,7 +260,7 @@ export function MetaConnectPanel({
                 <input className="mk-input" value={pageName} onChange={(e) => setPageName(e.target.value)} />
               </label>
             </div>
-            <button type="submit" className="mk-button mk-button--secondary" disabled={busy}>
+            <button type="submit" className="mk-button mk-button--secondary" disabled={actionsBusy}>
               {copy.completeCta}
             </button>
           </form>
@@ -234,6 +271,13 @@ export function MetaConnectPanel({
 
       <div className="mk-stack" style={{ marginTop: '1.5rem' }}>
         <h3>{copy.insightsEyebrow}</h3>
+        <p className="mk-muted">{isMock ? copy.insightsHintMock : copy.insightsHint}</p>
+        {insights?.syncedAt ? (
+          <p className="mk-muted">
+            Última sync: {new Date(insights.syncedAt).toLocaleString('pt-BR')}
+            {row?.dateStart && row?.dateStop ? ` · ${row.dateStart} → ${row.dateStop}` : null}
+          </p>
+        ) : null}
         {row ? (
           <ul>
             <li>Impressões: {row.impressions?.toLocaleString('pt-BR')}</li>
@@ -245,6 +289,13 @@ export function MetaConnectPanel({
         ) : (
           <p className="mk-muted">{isMock ? copy.insightsEmptyMock : copy.insightsEmpty}</p>
         )}
+        {warnings.length > 0 ? (
+          <ul className="mk-field__error" role="status">
+            {warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        ) : null}
       </div>
     </section>
   )

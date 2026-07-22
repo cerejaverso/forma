@@ -47,6 +47,11 @@ export type IdentityMarketingClient = {
   getOwnedInsights(brandId: string): Promise<MetaInsightSyncResult | null>
   /** Mock-only: store owned insights rows. */
   setOwnedInsights(result: MetaInsightSyncResult, brandId: string): Promise<MetaInsightSyncResult>
+  /** POST sync owned Meta insights for the connected account (date range YYYY-MM-DD). */
+  syncOwnedInsights(
+    brandId: string,
+    input: { dateStart: string; dateStop: string; level?: 'account' | 'campaign' | 'adset' | 'ad' },
+  ): Promise<MetaInsightSyncResult>
   importAssistedAd(snapshot: CompetitorAdSnapshot): Promise<CompetitorAdSnapshot>
   listCompetitorAds(brandId: string): Promise<CompetitorAdSnapshot[]>
   /** Seed demo profile + connection + sample ads for manual checklist. */
@@ -111,7 +116,7 @@ const localCompetitorAds = new Map<string, CompetitorAdSnapshot[]>()
 
 /**
  * Adapter HTTP contra APIs de Brand Profile + Meta Connect.
- * Insights owned e competitor ads: local/null até PRs seguintes.
+ * Competitor ads: local no browser até existir API HTTP.
  */
 export function createHttpIdentityClient(): IdentityMarketingClient {
   return {
@@ -153,20 +158,26 @@ export function createHttpIdentityClient(): IdentityMarketingClient {
     async setOwnedInsights() {
       throw unsupported('setOwnedInsights')
     },
+    async syncOwnedInsights(brandId, input) {
+      return marketingApi.syncMetaInsights(brandId, input)
+    },
     async importAssistedAd(snapshot) {
       assertNoCompetitorPerformanceClaims(snapshot)
-      const normalized: CompetitorAdSnapshot = {
-        ...snapshot,
-        source: 'assisted_import',
-        importedAt: snapshot.importedAt || new Date().toISOString(),
-      }
-      const list = localCompetitorAds.get(normalized.brandId) ?? []
-      list.push(normalized)
-      localCompetitorAds.set(normalized.brandId, list)
-      return normalized
+      return marketingApi.importCompetitorAd(snapshot.brandId, {
+        competitorName: snapshot.competitorName,
+        url: snapshot.snapshotUrl,
+        snapshotUrl: snapshot.snapshotUrl,
+        bodies: snapshot.bodies,
+        platforms: snapshot.platforms,
+        pageId: snapshot.pageId,
+        adArchiveId: snapshot.adArchiveId,
+        notes: snapshot.notes,
+        active: snapshot.active,
+        country: 'BR',
+      })
     },
     async listCompetitorAds(brandId) {
-      return [...(localCompetitorAds.get(brandId) ?? [])]
+      return marketingApi.listCompetitorAds(brandId)
     },
     async seedDemo() {
       throw unsupported('seedDemo')
@@ -267,6 +278,25 @@ export function createInMemoryIdentityClient(): IdentityMarketingClient {
     async setOwnedInsights(result, brandId) {
       insights.set(brandId, result)
       return result
+    },
+    /** Mock: regrava fixture owned com o intervalo pedido (sem chamada Meta). */
+    async syncOwnedInsights(brandId, input) {
+      const base = fixtureOwnedInsights(brandId)
+      const next: MetaInsightSyncResult = {
+        ...base,
+        syncedAt: new Date().toISOString(),
+        rows: base.rows.map((row) => ({
+          ...row,
+          dateStart: input.dateStart,
+          dateStop: input.dateStop,
+          level: input.level === 'account' || input.level === 'adset' || input.level === 'ad'
+            ? input.level
+            : row.level,
+        })),
+        warnings: [],
+      }
+      insights.set(brandId, next)
+      return next
     },
     async importAssistedAd(snapshot) {
       assertNoCompetitorPerformanceClaims(snapshot)

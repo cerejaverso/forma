@@ -11,8 +11,8 @@ Painéis de Perfil de Marca, Meta Connect e Competitor Intel.
 | Brand Profile GET/PUT + validate | ✅ `/api/brands/:id/profile` | memória |
 | Meta Connect GET/DELETE + oauth start/complete | ✅ `/api/brands/:id/meta/*` | memória / simular |
 | Owned Insights list | ✅ GET `/api/brands/:id/meta/insights` | fixture no seed |
-| Owned Insights sync trigger | API pronta; UI ainda não dispara POST sync | fixture no seed |
-| Competitor Intel API | ❌ lista **local no browser** | memória + seed |
+| Owned Insights sync trigger | ✅ POST `/api/brands/:id/meta/insights/sync` via CTA no Meta Connect | `syncOwnedInsights` grava fixture em memória |
+| Competitor Intel API | ✅ GET/POST/DELETE `/api/brands/:id/meta/competitor-ads` | memória + seed |
 | `IdentityWorkbench` | ❌ não é rota pública | playground/dev |
 | `BrandIdentitySection` | ✅ aba **Meta & perfil** em `BrandSettingsPage` + card no hub | — |
 
@@ -52,4 +52,5 @@ import { createInMemoryIdentityClient, IdentityWorkbench } from './marketing/ide
 5. Workbench **não** registrado em `App.tsx` (esperado)
 6. Settings: salvar perfil chama PUT; validar chama POST `/validate`
 7. Meta: “Conectar” chama oauth/start; sandbox complete só em disclosure
-8. Não inventar ROAS de concorrente na UI
+8. Meta conectada: “Sincronizar insights” (últimos 30 dias); lista/resumo atualiza; warnings da sync aparecem
+9. Não inventar ROAS de concorrente na UI
