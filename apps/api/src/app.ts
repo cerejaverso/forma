@@ -5,6 +5,7 @@ import {
   assetCreateRequestSchema,
   assetDescribeRequestSchema,
   assetUpdateRequestSchema,
+  brandProfileDraftSchema,
   brandResearchApproveRequestSchema,
   brandResearchPatchRequestSchema,
   brandResearchStreamEventSchema,
@@ -17,6 +18,7 @@ import {
   loginRequestSchema,
   registerRequestSchema,
   adminSetRoleRequestSchema,
+  type BrandProfileDraft,
   type CampaignPlacementPreset,
   type CampaignResourceRole,
   type GenerationAspectRatio,
@@ -51,6 +53,12 @@ import type {
   BrandResearchRunResult,
   BrandResearchService,
 } from './brand-research-service.js'
+import {
+  canValidateBrandProfile,
+  collectBrandProfileValidationIssues,
+  createBrandProfile,
+} from './brand-profile/brand-profile-service.js'
+import { BrandProfileRepository } from './brand-profile/brand-profile-repository.js'
 import {
   CreativeServiceError,
   MAX_BULK_CREATIVE_CALLS,
@@ -96,6 +104,7 @@ export type CreateAppOptions = {
   authService?: AuthService
   assetStore?: AssetStore
   repository?: DomainRepository
+  brandProfileRepository?: BrandProfileRepository
   allowedOrigins?: string[] | '*'
   production?: boolean
   generationRateLimit?: false | {
@@ -103,6 +112,8 @@ export type CreateAppOptions = {
     windowMs: number
   }
 }
+
+const brandProfileUpsertBodySchema = brandProfileDraftSchema.omit({ brandId: true })
 
 type ApiStatus = 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 426 | 429 | 500 | 502 | 503 | 504
 
@@ -471,6 +482,8 @@ export function createApp(options: CreateAppOptions = {}) {
   const app = new Hono<{ Variables: Variables }>()
   const allowedOrigins = options.allowedOrigins ?? '*'
   const repository = options.repository ?? (options.database ? new DomainRepository(options.database) : undefined)
+  const brandProfileRepository = options.brandProfileRepository
+    ?? (options.database ? new BrandProfileRepository(options.database) : undefined)
   const assetStore = options.assetStore ?? (options.database ? new TursoBlobAssetStore(options.database) : undefined)
   const creativeService = options.imageService && repository && assetStore
     ? createCampaignCreativeService({
@@ -756,6 +769,109 @@ export function createApp(options: CreateAppOptions = {}) {
     const brand = await repository.updateBrand(userId, current.id, completeBrand(input, current))
     if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
     return c.json({ brand: serializeBrand(brand) })
+  })
+
+  const upsertBrandProfile = async (c: AppContext) => {
+    if (!repository || !brandProfileRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brandId = c.req.param('id')
+    if (!brandId) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const brand = await repository.getBrand(userId, brandId)
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const body = await parseJson(c, brandProfileUpsertBodySchema)
+    const draft: BrandProfileDraft = { ...body, brandId: brand.id }
+    const existing = await brandProfileRepository.getByBrandId(userId, brand.id)
+    const now = new Date().toISOString()
+    const next = createBrandProfile(draft, {
+      id: existing?.id ?? crypto.randomUUID(),
+      now,
+      previousVersion: existing?.version ?? null,
+      previousEvidence: existing?.evidenceSamples,
+      validate: false,
+    })
+    const stamped = existing
+      ? { ...next, createdAt: existing.createdAt, updatedAt: now }
+      : next
+    const profile = await brandProfileRepository.save(userId, stamped)
+    return c.json({ profile }, existing ? 200 : 201)
+  }
+
+  app.get('/api/brands/:id/profile', async (c) => {
+    if (!repository || !brandProfileRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brandId = c.req.param('id')
+    if (!brandId) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const brand = await repository.getBrand(userId, brandId)
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const profile = await brandProfileRepository.getByBrandId(userId, brand.id)
+    return c.json({ profile })
+  })
+
+  app.put('/api/brands/:id/profile', upsertBrandProfile)
+  app.patch('/api/brands/:id/profile', upsertBrandProfile)
+
+  app.post('/api/brands/:id/profile/validate', async (c) => {
+    if (!repository || !brandProfileRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brandId = c.req.param('id')
+    if (!brandId) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const brand = await repository.getBrand(userId, brandId)
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const existing = await brandProfileRepository.getByBrandId(userId, brand.id)
+    if (!existing) {
+      throw new ApiRouteError(404, 'BRAND_PROFILE_NOT_FOUND', 'Perfil de marca não encontrado.')
+    }
+    if (!canValidateBrandProfile(existing)) {
+      const issues = collectBrandProfileValidationIssues(existing)
+      throw new ApiRouteError(
+        403,
+        'BRAND_PROFILE_INCOMPLETE',
+        'Perfil incompleto para validação.',
+        {
+          details: issues.map((issue) => ({
+            path: issue.code,
+            message: issue.message,
+          })),
+        },
+      )
+    }
+
+    const now = new Date().toISOString()
+    const draft: BrandProfileDraft = {
+      brandId: existing.brandId,
+      synthesis: existing.synthesis,
+      business: existing.business,
+      positioning: existing.positioning,
+      voice: existing.voice,
+      preferredTerms: existing.preferredTerms,
+      forbiddenTerms: existing.forbiddenTerms,
+      repertoireNotes: existing.repertoireNotes,
+      exposureLimits: existing.exposureLimits,
+      evidenceSamples: existing.evidenceSamples,
+      soundsLike: existing.soundsLike,
+      doesNotSoundLike: existing.doesNotSoundLike,
+    }
+    const next = createBrandProfile(draft, {
+      id: existing.id,
+      now,
+      previousVersion: existing.version,
+      previousEvidence: existing.evidenceSamples,
+      validate: true,
+    })
+    const profile = await brandProfileRepository.save(userId, {
+      ...next,
+      createdAt: existing.createdAt,
+      updatedAt: now,
+    })
+    return c.json({ profile })
   })
 
   app.get('/api/brands/:id/research', async (c) => {
