@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { createDatabase, migrateDatabase, rowNumber, rowString } from '../src/database.js'
+
+describe('database migrations', () => {
+  it('applies identity/meta DDL as schema version 8', async () => {
+    const database = createDatabase({ url: ':memory:' })
+    await migrateDatabase(database)
+
+    const versions = await database.execute(
+      'SELECT version FROM schema_migrations ORDER BY version',
+    )
+    const applied = versions.rows.map((row) => rowNumber(row, 'version'))
+    assert.deepEqual(applied, [1, 2, 3, 4, 5, 6, 7, 8])
+
+    const tables = await database.execute(
+      `SELECT name FROM sqlite_master
+       WHERE type = 'table'
+         AND name IN (
+           'brand_profiles',
+           'meta_connections',
+           'meta_tokens',
+           'competitor_ads',
+           'meta_insight_rows'
+         )
+       ORDER BY name`,
+    )
+    assert.deepEqual(
+      tables.rows.map((row) => rowString(row, 'name')),
+      [
+        'brand_profiles',
+        'competitor_ads',
+        'meta_connections',
+        'meta_insight_rows',
+        'meta_tokens',
+      ],
+    )
+
+    const indexes = await database.execute(
+      `SELECT name FROM sqlite_master
+       WHERE type = 'index'
+         AND name IN (
+           'brand_profiles_brand_id_idx',
+           'meta_connections_brand_id_idx',
+           'meta_connections_user_id_idx',
+           'competitor_ads_brand_imported_idx',
+           'meta_insight_rows_connection_date_idx'
+         )
+       ORDER BY name`,
+    )
+    assert.deepEqual(
+      indexes.rows.map((row) => rowString(row, 'name')),
+      [
+        'brand_profiles_brand_id_idx',
+        'competitor_ads_brand_imported_idx',
+        'meta_connections_brand_id_idx',
+        'meta_connections_user_id_idx',
+        'meta_insight_rows_connection_date_idx',
+      ],
+    )
+  })
+})

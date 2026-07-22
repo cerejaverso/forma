@@ -261,6 +261,75 @@ const migrations: Migration[] = [
         research_edited_at = NULL`,
     ],
   },
+  {
+    version: 8,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS brand_profiles (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL UNIQUE,
+        version INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('provisional', 'validated')),
+        profile_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS brand_profiles_brand_id_idx
+        ON brand_profiles(brand_id)`,
+      `CREATE TABLE IF NOT EXISTS meta_connections (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'connected', 'needs_reauth', 'revoked')),
+        scopes_json TEXT NOT NULL DEFAULT '[]',
+        assets_json TEXT NOT NULL DEFAULT '{}',
+        connected_at TEXT,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS meta_connections_brand_id_idx
+        ON meta_connections(brand_id)`,
+      `CREATE INDEX IF NOT EXISTS meta_connections_user_id_idx
+        ON meta_connections(user_id)`,
+      `CREATE TABLE IF NOT EXISTS meta_tokens (
+        connection_id TEXT PRIMARY KEY,
+        access_token TEXT NOT NULL,
+        token_type TEXT NOT NULL CHECK (token_type IN ('user', 'long_lived', 'system')),
+        expires_at TEXT,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (connection_id) REFERENCES meta_connections(id) ON DELETE CASCADE
+      )`,
+      `CREATE TABLE IF NOT EXISTS competitor_ads (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('ads_archive_api', 'assisted_import')),
+        page_id TEXT,
+        active INTEGER NOT NULL DEFAULT 1,
+        imported_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS competitor_ads_brand_imported_idx
+        ON competitor_ads(brand_id, imported_at DESC)`,
+      `CREATE TABLE IF NOT EXISTS meta_insight_rows (
+        id TEXT PRIMARY KEY,
+        connection_id TEXT NOT NULL,
+        row_json TEXT NOT NULL,
+        external_id TEXT NOT NULL,
+        level TEXT NOT NULL,
+        date_start TEXT NOT NULL,
+        date_stop TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (connection_id) REFERENCES meta_connections(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS meta_insight_rows_connection_date_idx
+        ON meta_insight_rows(connection_id, date_start)`,
+    ],
+  },
 ]
 
 export type Database = Client
