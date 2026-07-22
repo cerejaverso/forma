@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" fill="none">
+  <defs>
+    <linearGradient id="room" x1="84" y1="43" x2="1114" y2="855" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#161A32"/>
+      <stop offset=".48" stop-color="#27264E"/>
+      <stop offset="1" stop-color="#111426"/>
+    </linearGradient>
+    <linearGradient id="window" x1="415" y1="102" x2="795" y2="656" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#DCE8FF"/>
+      <stop offset=".25" stop-color="#B7C6FF"/>
+      <stop offset=".63" stop-color="#8D83E8"/>
+      <stop offset="1" stop-color="#6550B7"/>
+    </linearGradient>
+    <linearGradient id="curtain" x1="574" y1="71" x2="746" y2="686" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F1F5FF" stop-opacity=".74"/>
+      <stop offset=".46" stop-color="#CDCFFC" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#9387D4" stop-opacity=".12"/>
+    </linearGradient>
+    <linearGradient id="floor" x1="337" y1="630" x2="799" y2="899" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#34325D"/>
+      <stop offset="1" stop-color="#17182E"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="555" y1="285" x2="903" y2="855" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E3E9FF" stop-opacity=".5"/>
+      <stop offset=".65" stop-color="#9F96FF" stop-opacity=".21"/>
+      <stop offset="1" stop-color="#8174EA" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="translate(602 376) rotate(90) scale(375 330)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#EAF0FF" stop-opacity=".62"/>
+      <stop offset=".55" stop-color="#9F9CF3" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#6562BD" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sphere" cx="0" cy="0" r="1" gradientTransform="translate(357 652) rotate(53) scale(145)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#CBD9FF"/>
+      <stop offset=".5" stop-color="#7576C7"/>
+      <stop offset="1" stop-color="#2C2855"/>
+    </radialGradient>
+    <filter id="soft40" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="40"/>
+    </filter>
+    <filter id="soft16" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence baseFrequency=".68" numOctaves="4" seed="12" stitchTiles="stitch" type="fractalNoise"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer>
+        <feFuncA type="table" tableValues="0 .04"/>
+      </feComponentTransfer>
+    </filter>
+    <clipPath id="frame">
+      <rect width="1200" height="900" rx="28"/>
+    </clipPath>
+    <clipPath id="windowClip">
+      <path d="M377 655V252c0-105 85-190 190-190h77c105 0 190 85 190 190v403H377Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="900" fill="url(#room)"/>
+    <circle cx="608" cy="374" r="378" fill="url(#glow)" filter="url(#soft40)"/>
+    <path d="M0 662 1200 605v295H0V662Z" fill="url(#floor)"/>
+    <path d="M377 655V252c0-105 85-190 190-190h77c105 0 190 85 190 190v403H377Z" fill="url(#window)"/>
+    <g clip-path="url(#windowClip)">
+      <path d="M601 53v616" stroke="#53569A" stroke-opacity=".4" stroke-width="17"/>
+      <path d="M365 383h480" stroke="#505395" stroke-opacity=".35" stroke-width="15"/>
+      <ellipse cx="466" cy="198" rx="158" ry="113" fill="#FFFFFF" opacity=".22" filter="url(#soft40)"/>
+      <path d="M546 35c49 124 54 251 16 381-36 122-15 232 61 330h178V30L546 35Z" fill="url(#curtain)"/>
+      <path d="M622 34c26 159 21 319-16 481-18 81-4 157 44 228" stroke="#F2F4FF" stroke-opacity=".28" stroke-width="32" filter="url(#soft16)"/>
+      <path d="M722 28c-40 118-39 227 4 328 43 100 49 206 19 316" stroke="#E9E9FF" stroke-opacity=".3" stroke-width="46" filter="url(#soft16)"/>
+    </g>
+    <path d="M377 655V252c0-105 85-190 190-190h77c105 0 190 85 190 190v403" stroke="#7475B5" stroke-width="19"/>
+    <path d="m514 380 195 1 302 519H653L514 380Z" fill="url(#beam)" filter="url(#soft16)"/>
+    <path d="m674 397 94-2 271 425-174 12-191-435Z" fill="#D2D5FF" opacity=".12" filter="url(#soft16)"/>
+    <ellipse cx="665" cy="792" rx="426" ry="64" fill="#8D85E5" opacity=".18" filter="url(#soft40)"/>
+    <circle cx="347" cy="677" r="108" fill="url(#sphere)"/>
+    <ellipse cx="386" cy="779" rx="156" ry="34" fill="#090B1B" opacity=".42" filter="url(#soft16)"/>
+    <ellipse cx="318" cy="636" rx="35" ry="50" fill="#F0F5FF" opacity=".26" filter="url(#soft16)"/>
+    <path d="M1063 99c-94 120-135 252-123 396" stroke="#7370C1" stroke-opacity=".18" stroke-width="92" filter="url(#soft40)"/>
+    <path d="M94 93c115 96 176 219 183 369" stroke="#8A8DDE" stroke-opacity=".1" stroke-width="78" filter="url(#soft40)"/>
+    <rect width="1200" height="900" filter="url(#grain)"/>
+  </g>
+</svg>

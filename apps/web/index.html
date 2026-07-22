@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0d0f16" />
+    <meta name="description" content="Planeje campanhas, organize sua marca e transforme referências em criativos com IA." />
+    <title>Forma — Campaign Studio</title>
+    <style>
+      :root {
+        background: oklch(12.5% 0.014 278);
+        color: oklch(92% 0.012 285);
+      }
+
+      html,
+      body,
+      #root {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: oklch(12.5% 0.014 278);
+      }
+
+      .boot-loader {
+        display: grid;
+        width: 100%;
+        height: 100%;
+        place-items: center;
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+
+      .boot-loader__mark {
+        width: 36px;
+        height: 36px;
+        border: 1px solid oklch(77% 0.125 291 / 0.32);
+        border-radius: 12px;
+        background:
+          radial-gradient(circle at 34% 28%, oklch(77% 0.125 291 / 0.34), transparent 42%),
+          oklch(18.6% 0.02 281);
+        box-shadow: 0 18px 50px oklch(5% 0.02 278 / 0.38);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="boot-loader" aria-label="Carregando Forma Campaign Studio">
+        <div class="boot-loader__mark"></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,1866 @@
+import {
+  MAX_ASSET_DATA_URL_LENGTH,
+  MAX_TOTAL_IMAGE_BYTES,
+  apiErrorResponseSchema,
+  assetCreateRequestSchema,
+  assetDescribeRequestSchema,
+  assetUpdateRequestSchema,
+  brandResearchApproveRequestSchema,
+  brandResearchPatchRequestSchema,
+  brandResearchStreamEventSchema,
+  brandCreateRequestSchema,
+  brandUpdateRequestSchema,
+  bulkCreativeRequestSchema,
+  campaignCreateRequestSchema,
+  creativeRequestSchema,
+  imageGenerationRequestSchema,
+  loginRequestSchema,
+  registerRequestSchema,
+  adminSetRoleRequestSchema,
+  type CampaignPlacementPreset,
+  type CampaignResourceRole,
+  type GenerationAspectRatio,
+  type ImageGenerationRequest,
+  type ImageGenerationResponse,
+  type BrandResearchStreamEvent,
+} from '@forma/contracts'
+import { upgradeWebSocket } from '@hono/node-server'
+import { Hono, type Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
+import { cors } from 'hono/cors'
+import { secureHeaders } from 'hono/secure-headers'
+import { z, type ZodType } from 'zod'
+import { AdminRepository } from './admin-repository.js'
+import {
+  AssetValidationError,
+  TursoBlobAssetStore,
+  decodeAssetDataUrl,
+  type AssetRecord,
+  type AssetStore,
+} from './asset-store.js'
+import {
+  AuthServiceError,
+  SESSION_COOKIE,
+  type AuthenticatedSession,
+  type AuthService,
+} from './auth.js'
+import type { CampaignPlanningService } from './campaign-service.js'
+import type {
+  BrandResearchProgressEvent,
+  BrandResearchRunResult,
+  BrandResearchService,
+} from './brand-research-service.js'
+import {
+  CreativeServiceError,
+  MAX_BULK_CREATIVE_CALLS,
+  composeCreative,
+  createCampaignCreativeService,
+  safeAreaInstruction,
+  selectBrandLogo,
+  suggestedPlacementsForChannel,
+} from './creative-service.js'
+import type { Database } from './database.js'
+import {
+  DomainRepository,
+  type BrandRecord,
+  type BrandWrite,
+  type CampaignBundle,
+  type CampaignPlanData,
+  type CampaignPostRecord,
+} from './domain-repository.js'
+import { describeError } from './errors.js'
+import type { ImageGenerationService } from './image-service.js'
+import {
+  dataUrlFromStoredAsset,
+  type LogoDescribeService,
+} from './logo-describe-service.js'
+
+type Variables = {
+  requestId: string
+  authSession?: AuthenticatedSession
+  researchWs?: {
+    brand: BrandRecord
+    requestId: string
+  }
+}
+
+type AppContext = Context<{ Variables: Variables }>
+
+export type CreateAppOptions = {
+  imageService?: ImageGenerationService
+  campaignService?: CampaignPlanningService
+  brandResearchService?: BrandResearchService
+  logoDescribeService?: LogoDescribeService
+  database?: Database
+  authService?: AuthService
+  assetStore?: AssetStore
+  repository?: DomainRepository
+  allowedOrigins?: string[] | '*'
+  production?: boolean
+  generationRateLimit?: false | {
+    maxRequests: number
+    windowMs: number
+  }
+}
+
+type ApiStatus = 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 426 | 429 | 500 | 502 | 503 | 504
+
+class ApiRouteError extends Error {
+  readonly status: ApiStatus
+  readonly code: string
+  readonly retryable: boolean
+  readonly details?: Array<{ path: string; message: string }>
+
+  constructor(
+    status: ApiStatus,
+    code: string,
+    message: string,
+    options: {
+      retryable?: boolean
+      details?: Array<{ path: string; message: string }>
+    } = {},
+  ) {
+    super(message)
+    this.name = 'ApiRouteError'
+    this.status = status
+    this.code = code
+    this.retryable = options.retryable ?? false
+    this.details = options.details
+  }
+}
+
+function createRequestId(candidate?: string) {
+  return candidate && /^[a-zA-Z0-9._:-]{1,128}$/.test(candidate)
+    ? candidate
+    : crypto.randomUUID()
+}
+
+function errorBody(
+  requestId: string,
+  error: {
+    code: string
+    message: string
+    retryable: boolean
+    details?: Array<{ path: string; message: string }>
+  },
+) {
+  return apiErrorResponseSchema.parse({
+    error: {
+      ...error,
+      requestId,
+    },
+  })
+}
+
+function requestIdFrom(c: AppContext) {
+  return c.get('requestId') || crypto.randomUUID()
+}
+
+async function parseJson<T>(c: AppContext, schema: ZodType<T>): Promise<T> {
+  let body: unknown
+  try {
+    body = await c.req.json()
+  } catch {
+    throw new ApiRouteError(400, 'INVALID_JSON', 'Envie um corpo JSON válido.')
+  }
+  const parsed = schema.safeParse(body)
+  if (!parsed.success) {
+    throw new ApiRouteError(400, 'VALIDATION_ERROR', 'Revise os dados enviados.', {
+      details: parsed.error.issues.map((issue) => ({
+        path: issue.path.join('.'),
+        message: issue.message,
+      })),
+    })
+  }
+  return parsed.data
+}
+
+function currentSession(c: AppContext) {
+  const session = c.get('authSession')
+  if (!session) throw new ApiRouteError(401, 'UNAUTHENTICATED', 'Entre na sua conta para continuar.')
+  return session
+}
+
+function requireAdmin(c: AppContext) {
+  const session = currentSession(c)
+  if (session.user.role !== 'admin') {
+    throw new ApiRouteError(403, 'FORBIDDEN', 'Acesso restrito a administradores.')
+  }
+  return session
+}
+
+function serializeBrand(brand: BrandRecord) {
+  return {
+    id: brand.id,
+    name: brand.name,
+    website: brand.website,
+    description: brand.description,
+    socialLinks: brand.socialLinks,
+    industry: brand.industry,
+    audience: brand.audience,
+    offer: brand.offer,
+    voice: brand.voice,
+    differentiators: brand.differentiators,
+    proofPoints: brand.proofPoints,
+    visualStyle: brand.visualStyle,
+    guardrails: brand.guardrails,
+    preferredTerms: brand.preferredTerms,
+    forbiddenTerms: brand.forbiddenTerms,
+    country: brand.country,
+    language: brand.language,
+    timezone: brand.timezone,
+    channels: brand.channels,
+    defaultCta: brand.defaultCta,
+    palette: brand.palette,
+    research: brand.research,
+    createdAt: brand.createdAt,
+    updatedAt: brand.updatedAt,
+  }
+}
+
+function completeBrand(input: Record<string, unknown>, current?: BrandRecord): BrandWrite {
+  const stringValue = (key: keyof BrandWrite, fallback: string) => {
+    const value = input[key]
+    return typeof value === 'string' ? value.trim() : fallback
+  }
+  const arrayValue = (
+    key: 'socialLinks' | 'preferredTerms' | 'forbiddenTerms' | 'channels' | 'palette',
+    fallback: string[],
+  ) => {
+    const value = input[key]
+    return Array.isArray(value) ? value.map(String) : fallback
+  }
+  return {
+    name: stringValue('name', current?.name ?? ''),
+    website: stringValue('website', current?.website ?? ''),
+    description: stringValue('description', current?.description ?? ''),
+    socialLinks: arrayValue('socialLinks', current?.socialLinks ?? []),
+    industry: stringValue('industry', current?.industry ?? ''),
+    audience: stringValue('audience', current?.audience ?? ''),
+    offer: stringValue('offer', current?.offer ?? ''),
+    voice: stringValue('voice', current?.voice ?? ''),
+    differentiators: stringValue('differentiators', current?.differentiators ?? ''),
+    proofPoints: stringValue('proofPoints', current?.proofPoints ?? ''),
+    visualStyle: stringValue('visualStyle', current?.visualStyle ?? ''),
+    guardrails: stringValue('guardrails', current?.guardrails ?? ''),
+    preferredTerms: arrayValue('preferredTerms', current?.preferredTerms ?? []),
+    forbiddenTerms: arrayValue('forbiddenTerms', current?.forbiddenTerms ?? []),
+    country: stringValue('country', current?.country ?? 'BR') || current?.country || 'BR',
+    language: stringValue('language', current?.language ?? 'pt-BR') || current?.language || 'pt-BR',
+    timezone: stringValue('timezone', current?.timezone ?? 'America/Sao_Paulo') || current?.timezone || 'America/Sao_Paulo',
+    channels: arrayValue('channels', current?.channels ?? []),
+    defaultCta: stringValue('defaultCta', current?.defaultCta ?? ''),
+    palette: arrayValue('palette', current?.palette ?? []),
+  }
+}
+
+function serializeAsset(asset: AssetRecord) {
+  const contentUrl = `/api/assets/${asset.id}/content`
+  return {
+    id: asset.id,
+    brandId: asset.brandId,
+    name: asset.name,
+    kind: asset.kind,
+    mimeType: asset.mimeType,
+    sizeBytes: asset.byteSize,
+    byteSize: asset.byteSize,
+    notes: asset.notes,
+    width: asset.width ?? undefined,
+    height: asset.height ?? undefined,
+    contentUrl,
+    url: contentUrl,
+    createdAt: asset.createdAt,
+    updatedAt: asset.updatedAt,
+  }
+}
+
+function resourceRoleForAsset(asset: AssetRecord): CampaignResourceRole {
+  if (asset.kind === 'product') return 'product'
+  if (asset.kind === 'logo' || asset.kind === 'logo-variation') return 'logo'
+  if (asset.kind === 'generated' || asset.kind === 'campaign-creative') return 'creative'
+  return 'reference'
+}
+
+function serializePost(
+  post: CampaignPostRecord,
+  creative: AssetRecord | undefined,
+  assetMap: Map<string, AssetRecord>,
+) {
+  const creativeUrl = creative ? `/api/assets/${creative.id}/content` : undefined
+  const creativeVariants = post.creativeVariants.flatMap((variant) => {
+    const asset = assetMap.get(variant.assetId)
+    if (!asset) return []
+    return [{
+      id: variant.id,
+      placement: variant.placement,
+      aspectRatio: variant.aspectRatio,
+      assetId: variant.assetId,
+      url: `/api/assets/${variant.assetId}/content`,
+      width: asset.width ?? undefined,
+      height: asset.height ?? undefined,
+      includeLogo: variant.includeLogo,
+      createdAt: variant.createdAt,
+      updatedAt: variant.updatedAt,
+    }]
+  })
+  return {
+    id: post.id,
+    title: post.title,
+    channel: post.channel,
+    publishAt: post.publishAt,
+    scheduledAt: post.publishAt,
+    format: post.format,
+    pillar: post.pillar,
+    objective: post.objective,
+    hook: post.hook,
+    headline: post.hook,
+    caption: post.caption,
+    copy: post.caption,
+    cta: post.cta,
+    hashtags: post.hashtags,
+    creativeBrief: post.creativeBrief,
+    assetIds: post.assetIds,
+    altText: post.altText,
+    utm: post.utm,
+    status: creative || creativeVariants.length > 0 ? 'ready' : 'draft',
+    creativeAssetId: creative?.id,
+    creativeUrl,
+    creativeVariants,
+    suggestedPlacements: suggestedPlacementsForChannel(post.channel),
+  }
+}
+
+async function serializeCampaign(
+  bundle: CampaignBundle,
+  assetStore: AssetStore,
+  brand?: BrandRecord | null,
+) {
+  const allAssetIds = [...new Set([
+    ...bundle.assetIds,
+    ...bundle.posts.flatMap((post) => post.creativeAssetId ? [post.creativeAssetId] : []),
+    ...bundle.posts.flatMap((post) => post.creativeVariants.map((variant) => variant.assetId)),
+  ])]
+  const assetChunks = Array.from(
+    { length: Math.ceil(allAssetIds.length / 100) },
+    (_, index) => allAssetIds.slice(index * 100, (index + 1) * 100),
+  )
+  const assets = (await Promise.all(assetChunks.map(
+    (ids) => assetStore.getMany(bundle.campaign.userId, ids),
+  ))).flat() as AssetRecord[]
+  const assetMap = new Map(assets.map((asset) => [asset.id, asset]))
+  const campaignAssets = bundle.assetIds
+    .map((id) => assetMap.get(id))
+    .filter((asset): asset is AssetRecord => Boolean(asset))
+  const posts = bundle.posts.map((post) => serializePost(
+    post,
+    post.creativeAssetId ? assetMap.get(post.creativeAssetId) : undefined,
+    assetMap,
+  ))
+  const campaign = bundle.campaign
+  const plan = campaign.summary
+    ? {
+        summary: campaign.summary,
+        strategy: campaign.conversionStrategy,
+        rationale: campaign.cadenceRationale,
+        bigIdea: campaign.bigIdea,
+        audienceInsight: campaign.audienceInsight,
+        conversionStrategy: campaign.conversionStrategy,
+        cadenceRationale: campaign.cadenceRationale,
+        creativeDirection: campaign.creativeDirection,
+        contentPillars: campaign.contentPillars,
+        pillars: campaign.contentPillars,
+        cadence: {
+          frequency: campaign.frequency,
+          postsPerWeek: campaign.postsPerWeek,
+          timezone: campaign.timezone,
+          bestTimes: [],
+          rationale: campaign.cadenceRationale,
+        },
+        kpis: campaign.kpis,
+        conversionRecommendations: [campaign.conversionStrategy],
+        posts,
+        schedule: posts,
+        generatedAt: campaign.updatedAt,
+      }
+    : null
+
+  return {
+    id: campaign.id,
+    brandId: campaign.brandId,
+    brand: brand ? serializeBrand(brand) : undefined,
+    name: campaign.title,
+    title: campaign.title,
+    theme: campaign.theme,
+    objective: campaign.objective,
+    offer: campaign.offer,
+    channels: campaign.channels,
+    startDate: campaign.startDate,
+    endDate: campaign.endDate,
+    timezone: campaign.timezone,
+    postsPerWeek: campaign.postsPerWeek,
+    frequency: campaign.frequency,
+    notes: campaign.notes,
+    status: campaign.status,
+    engine: campaign.engine,
+    assetIds: bundle.assetIds,
+    resources: bundle.resources.map((resource) => ({
+      assetId: resource.assetId,
+      role: resource.role,
+      notes: resource.notes || undefined,
+    })),
+    assets: campaignAssets.map(serializeAsset),
+    posts,
+    plan,
+    summary: campaign.summary,
+    bigIdea: campaign.bigIdea,
+    audienceInsight: campaign.audienceInsight,
+    conversionStrategy: campaign.conversionStrategy,
+    cadenceRationale: campaign.cadenceRationale,
+    creativeDirection: campaign.creativeDirection,
+    contentPillars: campaign.contentPillars,
+    kpis: campaign.kpis,
+    createdAt: campaign.createdAt,
+    updatedAt: campaign.updatedAt,
+  }
+}
+
+function parsePostsPerWeek(postsPerWeek?: number, frequency?: string) {
+  if (postsPerWeek) return postsPerWeek
+  const normalized = frequency?.trim().toLowerCase() ?? ''
+  const numeric = /\d+/.exec(normalized)?.[0]
+  if (numeric) return Math.min(35, Math.max(1, Number(numeric)))
+  if (/diari|todos os dias/.test(normalized)) return 7
+  if (/quinzenal/.test(normalized)) return 1
+  if (/semanal/.test(normalized)) return 1
+  return 3
+}
+
+function studioCompositionPreset(request: ImageGenerationRequest): CampaignPlacementPreset {
+  const [width = 1024, height = 1024] = request.size.split('x').map(Number)
+  const ratios: Array<{ value: GenerationAspectRatio; numeric: number }> = [
+    { value: '1:1', numeric: 1 },
+    { value: '16:9', numeric: 16 / 9 },
+    { value: '9:16', numeric: 9 / 16 },
+    { value: '4:5', numeric: 4 / 5 },
+    { value: '2:3', numeric: 2 / 3 },
+    { value: '4:3', numeric: 4 / 3 },
+    { value: '3:4', numeric: 3 / 4 },
+  ]
+  const actualRatio = width / height
+  const aspectRatio = request.output.aspectRatio ?? ratios.reduce((closest, candidate) => (
+    Math.abs(candidate.numeric - actualRatio) < Math.abs(closest.numeric - actualRatio)
+      ? candidate
+      : closest
+  )).value
+  return {
+    placement: 'custom',
+    label: 'Canvas do Studio',
+    channel: 'Studio',
+    aspectRatio,
+    width,
+    height,
+  }
+}
+
+function outputFormatLabel(format: ImageGenerationRequest['output']['format']) {
+  return format.toUpperCase() as ImageGenerationResponse['format']
+}
+
+export function createApp(options: CreateAppOptions = {}) {
+  const app = new Hono<{ Variables: Variables }>()
+  const allowedOrigins = options.allowedOrigins ?? '*'
+  const repository = options.repository ?? (options.database ? new DomainRepository(options.database) : undefined)
+  const assetStore = options.assetStore ?? (options.database ? new TursoBlobAssetStore(options.database) : undefined)
+  const creativeService = options.imageService && repository && assetStore
+    ? createCampaignCreativeService({
+        imageService: options.imageService,
+        repository,
+        assetStore,
+      })
+    : undefined
+  const authEnabled = Boolean(options.authService)
+  const generationRateLimit = options.generationRateLimit === false
+    ? undefined
+    : options.generationRateLimit ?? { maxRequests: 30, windowMs: 60_000 }
+  const generationUsage = new Map<string, { count: number; resetAt: number }>()
+  const enforceGenerationRateLimit = (c: AppContext) => {
+    const session = c.get('authSession')
+    if (!session || !generationRateLimit) return
+    const now = Date.now()
+    const current = generationUsage.get(session.user.id)
+    const usage = !current || current.resetAt <= now
+      ? { count: 0, resetAt: now + generationRateLimit.windowMs }
+      : current
+    c.header('x-ratelimit-limit', String(generationRateLimit.maxRequests))
+    c.header('x-ratelimit-reset', String(Math.ceil(usage.resetAt / 1_000)))
+    if (usage.count >= generationRateLimit.maxRequests) {
+      c.header('retry-after', String(Math.max(1, Math.ceil((usage.resetAt - now) / 1_000))))
+      throw new ApiRouteError(
+        429,
+        'GENERATION_RATE_LIMITED',
+        'Muitas gerações em pouco tempo. Aguarde um instante e tente novamente.',
+        { retryable: true },
+      )
+    }
+    usage.count += 1
+    generationUsage.set(session.user.id, usage)
+    c.header('x-ratelimit-remaining', String(generationRateLimit.maxRequests - usage.count))
+  }
+  const creativeLocks = new Set<string>()
+  const acquireCreativeLocks = (keys: string[]) => {
+    if (keys.some((key) => creativeLocks.has(key))) return null
+    keys.forEach((key) => creativeLocks.add(key))
+    return () => keys.forEach((key) => creativeLocks.delete(key))
+  }
+  const researchLocks = new Set<string>()
+
+  const persistResearchResult = async (
+    userId: string,
+    brandId: string,
+    result: BrandResearchRunResult,
+  ) => {
+    if (!repository) return null
+    if (result.status === 'ready') {
+      return repository.completeBrandResearch(
+        userId,
+        brandId,
+        result.providerResponseId,
+        result.report,
+        new Date().toISOString(),
+      )
+    }
+    if (result.status === 'failed') {
+      return repository.failBrandResearch(
+        userId,
+        brandId,
+        result.error,
+        result.providerResponseId,
+      )
+    }
+    return repository.getBrand(userId, brandId)
+  }
+
+  const pollBrandResearch = async (userId: string, brand: BrandRecord) => {
+    if (!repository || brand.research.status !== 'running' || researchLocks.has(brand.id)) {
+      return brand
+    }
+    const providerResponseId = await repository.getBrandResearchProviderResponse(userId, brand.id)
+    if (!providerResponseId) {
+      const startedAt = brand.research.startedAt ? Date.parse(brand.research.startedAt) : Number.NaN
+      if (Number.isFinite(startedAt) && Date.now() - startedAt < 5 * 60_000) return brand
+      return await repository.failBrandResearch(
+        userId,
+        brand.id,
+        'A pesquisa anterior foi interrompida antes de iniciar. Faça uma nova rodada.',
+      ) ?? brand
+    }
+    if (!options.brandResearchService) return brand
+
+    researchLocks.add(brand.id)
+    try {
+      const result = await options.brandResearchService.poll(providerResponseId, { userId, brand })
+      return await persistResearchResult(userId, brand.id, result) ?? brand
+    } catch (error) {
+      const descriptor = describeError(error)
+      console.error('brand-research polling failed', {
+        brandId: brand.id,
+        providerRequestId: descriptor.providerRequestId,
+        code: descriptor.code,
+        status: descriptor.status,
+      })
+      if (!descriptor.retryable) {
+        return await repository.failBrandResearch(
+          userId,
+          brand.id,
+          'A pesquisa anterior não está mais disponível. Faça uma nova rodada.',
+          providerResponseId,
+        ) ?? brand
+      }
+      return brand
+    } finally {
+      researchLocks.delete(brand.id)
+    }
+  }
+
+  app.use('*', secureHeaders())
+  app.use('*', async (c, next) => {
+    const requestId = createRequestId(c.req.header('x-request-id'))
+    c.set('requestId', requestId)
+    c.header('x-request-id', requestId)
+    c.header('cache-control', 'no-store')
+    await next()
+  })
+
+  const corsMiddleware = cors({
+    origin: allowedOrigins === '*'
+      ? authEnabled
+        ? (origin) => origin || '*'
+        : '*'
+      : (origin) => allowedOrigins.includes(origin) ? origin : '',
+    allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Request-ID',
+      'X-Forma-CSRF',
+      'Idempotency-Key',
+    ],
+    exposeHeaders: ['X-Request-ID'],
+    credentials: authEnabled,
+    maxAge: 600,
+  })
+  // CORS mutates response headers after `next`; that fights the WebSocket upgrade.
+  app.use('/api/*', async (c, next) => {
+    if (c.req.header('upgrade')?.toLowerCase() === 'websocket') return next()
+    return corsMiddleware(c, next)
+  })
+
+  app.use('/api/*', async (c, next) => {
+    if (!options.authService) return next()
+    const path = new URL(c.req.url).pathname
+    const publicAuth = c.req.method === 'POST' &&
+      (path === '/api/auth/register' || path === '/api/auth/login')
+    if (publicAuth) return next()
+
+    const session = await options.authService.authenticate(getCookie(c, SESSION_COOKIE))
+    if (!session) {
+      return c.json(errorBody(requestIdFrom(c), {
+        code: 'UNAUTHENTICATED',
+        message: 'Entre na sua conta para continuar.',
+        retryable: false,
+      }), 401)
+    }
+    c.set('authSession', session)
+
+    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(c.req.method) && c.req.header('x-forma-csrf') !== '1') {
+      return c.json(errorBody(requestIdFrom(c), {
+        code: 'CSRF_HEADER_REQUIRED',
+        message: 'Recarregue a página e tente novamente.',
+        retryable: false,
+      }), 403)
+    }
+    return next()
+  })
+
+  app.get('/health', (c) => c.json({
+    ok: true,
+    service: 'forma-image-api',
+    model: 'gpt-image-2',
+    openaiConfigured: Boolean(options.imageService),
+  }))
+
+  app.post('/api/auth/register', async (c) => {
+    if (!options.authService) {
+      throw new ApiRouteError(503, 'AUTH_NOT_CONFIGURED', 'A autenticação não está configurada.')
+    }
+    const input = await parseJson(c, registerRequestSchema)
+    const result = await options.authService.register(input)
+    setCookie(c, SESSION_COOKIE, result.token, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+      secure: options.production ?? false,
+      maxAge: Math.max(1, result.expiresAt - Math.floor(Date.now() / 1000)),
+    })
+    return c.json({ user: result.user }, 201)
+  })
+
+  app.post('/api/auth/login', async (c) => {
+    if (!options.authService) {
+      throw new ApiRouteError(503, 'AUTH_NOT_CONFIGURED', 'A autenticação não está configurada.')
+    }
+    const input = await parseJson(c, loginRequestSchema)
+    const result = await options.authService.login(input)
+    setCookie(c, SESSION_COOKIE, result.token, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+      secure: options.production ?? false,
+      maxAge: Math.max(1, result.expiresAt - Math.floor(Date.now() / 1000)),
+    })
+    return c.json({ user: result.user })
+  })
+
+  app.get('/api/auth/me', (c) => c.json({ user: currentSession(c).user }))
+
+  app.post('/api/auth/logout', async (c) => {
+    if (!options.authService) {
+      throw new ApiRouteError(503, 'AUTH_NOT_CONFIGURED', 'A autenticação não está configurada.')
+    }
+    const session = currentSession(c)
+    await options.authService.revoke(session.sessionId, session.user.id)
+    deleteCookie(c, SESSION_COOKIE, {
+      path: '/',
+      secure: options.production ?? false,
+      sameSite: 'Lax',
+    })
+    return c.json({ ok: true })
+  })
+
+  app.get('/api/admin/overview', async (c) => {
+    if (!options.database) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    requireAdmin(c)
+    const overview = await new AdminRepository(options.database).getOverview()
+    return c.json({ overview })
+  })
+
+  app.get('/api/admin/users', async (c) => {
+    if (!options.database) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    requireAdmin(c)
+    const users = await new AdminRepository(options.database).listUsers()
+    return c.json({ users })
+  })
+
+  app.patch('/api/admin/users/:userId', async (c) => {
+    if (!options.authService) {
+      throw new ApiRouteError(503, 'AUTH_NOT_CONFIGURED', 'A autenticação não está configurada.')
+    }
+    requireAdmin(c)
+    const input = await parseJson(c, adminSetRoleRequestSchema)
+    const user = await options.authService.setRole(c.req.param('userId'), input.role)
+    return c.json({ user })
+  })
+
+  app.get('/api/brands', async (c) => {
+    if (!repository) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    const session = currentSession(c)
+    const brands = await repository.listBrands(session.user.id)
+    return c.json({ brands: brands.map(serializeBrand) })
+  })
+
+  app.post('/api/brands', async (c) => {
+    if (!repository) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    const input = await parseJson(c, brandCreateRequestSchema)
+    const brand = await repository.createBrand(currentSession(c).user.id, completeBrand(input))
+    return c.json({ brand: serializeBrand(brand) }, 201)
+  })
+
+  app.get('/api/brands/:id', async (c) => {
+    if (!repository) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    const brand = await repository.getBrand(currentSession(c).user.id, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    return c.json({ brand: serializeBrand(brand) })
+  })
+
+  app.patch('/api/brands/:id', async (c) => {
+    if (!repository) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    const userId = currentSession(c).user.id
+    const current = await repository.getBrand(userId, c.req.param('id'))
+    if (!current) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const input = await parseJson(c, brandUpdateRequestSchema)
+    const brand = await repository.updateBrand(userId, current.id, completeBrand(input, current))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    return c.json({ brand: serializeBrand(brand) })
+  })
+
+  app.get('/api/brands/:id/research', async (c) => {
+    if (!repository) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const current = await pollBrandResearch(userId, brand)
+    return c.json({ research: current.research })
+  })
+
+  app.get('/api/brands/:id/research/ws', async (c, next) => {
+    if (!repository) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    if (!options.brandResearchService?.stream) {
+      throw new ApiRouteError(
+        503,
+        'BRAND_RESEARCH_STREAM_NOT_CONFIGURED',
+        'A pesquisa ao vivo não está configurada.',
+      )
+    }
+    if (c.req.header('upgrade')?.toLowerCase() !== 'websocket') {
+      throw new ApiRouteError(
+        426,
+        'WEBSOCKET_UPGRADE_REQUIRED',
+        'A pesquisa ao vivo exige uma conexão WebSocket.',
+      )
+    }
+
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    if (brand.research.status === 'running' || researchLocks.has(brand.id)) {
+      throw new ApiRouteError(
+        409,
+        'BRAND_RESEARCH_IN_PROGRESS',
+        'Já existe uma pesquisa em andamento para esta marca.',
+        { retryable: true },
+      )
+    }
+
+    enforceGenerationRateLimit(c)
+    c.set('researchWs', { brand, requestId: requestIdFrom(c) })
+    await next()
+  }, upgradeWebSocket((c) => {
+    const session = c.get('authSession')
+    const researchWs = c.get('researchWs')
+    if (!session || !researchWs || !repository || !options.brandResearchService?.stream) {
+      return {
+        onOpen(_event, ws) {
+          ws.close(1011, 'research_unavailable')
+        },
+      }
+    }
+
+    const { brand, requestId } = researchWs
+    const userId = session.user.id
+    const runId = crypto.randomUUID()
+    let sequence = 0
+    let writeQueue = Promise.resolve()
+    let providerResponseId: string | undefined
+    // Do not abort the provider when the WebSocket client drops (Cloudflare/tunnel/
+    // refresh). OpenAI streams are not resumable; finishing server-side and
+    // persisting lets the UI recover via poll instead of losing the run.
+    let clientDisconnected = false
+    let socketOpen = true
+    let lockHeld = false
+
+    let wsRef: { send: (data: string) => void; close: (code?: number, reason?: string) => void } | undefined
+    let heartbeat: ReturnType<typeof setInterval> | undefined
+
+    const sendEvent = (payload: { type: string; data: unknown }) => {
+      const event = brandResearchStreamEventSchema.parse({
+        runId,
+        sequence: sequence++,
+        occurredAt: new Date().toISOString(),
+        ...payload,
+      }) as BrandResearchStreamEvent
+      writeQueue = writeQueue.then(() => {
+        if (!socketOpen || clientDisconnected) return
+        try {
+          wsRef?.send(JSON.stringify(event))
+        } catch {
+          clientDisconnected = true
+        }
+      })
+      return writeQueue
+    }
+
+    const runResearch = async () => {
+      if (brand.research.status === 'running' || researchLocks.has(brand.id)) {
+        await sendEvent({
+          type: 'research.failed',
+          data: {
+            message: 'Já existe uma pesquisa em andamento para esta marca.',
+            code: 'BRAND_RESEARCH_IN_PROGRESS',
+            retryable: true,
+          },
+        }).catch(() => undefined)
+        if (socketOpen) wsRef?.close(1000, 'research_in_progress')
+        return
+      }
+
+      researchLocks.add(brand.id)
+      lockHeld = true
+      const startedAt = new Date().toISOString()
+      const started = await repository.startBrandResearch(userId, brand.id, startedAt)
+      if (!started) {
+        researchLocks.delete(brand.id)
+        lockHeld = false
+        await sendEvent({
+          type: 'research.failed',
+          data: {
+            message: 'Já existe uma pesquisa em andamento para esta marca.',
+            code: 'BRAND_RESEARCH_IN_PROGRESS',
+            retryable: true,
+          },
+        }).catch(() => undefined)
+        if (socketOpen) wsRef?.close(1000, 'research_in_progress')
+        return
+      }
+
+      try {
+        await sendEvent({
+          type: 'research.started',
+          data: { startedAt, schemaVersion: 3 },
+        })
+        const result = await options.brandResearchService!.stream!(
+          {
+            userId,
+            brand: {
+              ...brand,
+              research: {
+                ...brand.research,
+                status: 'running',
+                startedAt,
+                reviewStatus: 'pending',
+                reviewedAt: null,
+              },
+            },
+          },
+          async (event: BrandResearchProgressEvent) => {
+            if (event.type === 'research.started') return
+            await sendEvent(event)
+          },
+        )
+
+        if (result.status === 'running') {
+          throw new Error('A pesquisa ao vivo não produziu um resultado terminal.')
+        }
+        const resultProviderResponseId = result.providerResponseId
+        const linked = await repository.setBrandResearchProviderResponse(
+          userId,
+          brand.id,
+          resultProviderResponseId,
+        )
+        if (!linked) throw new Error('A pesquisa mudou de estado antes da conclusão.')
+        providerResponseId = resultProviderResponseId
+
+        const current = await persistResearchResult(userId, brand.id, result)
+        if (!current) throw new Error('A pesquisa mudou de estado antes de ser persistida.')
+        if (result.status === 'ready') {
+          await sendEvent({ type: 'report.completed', data: { research: current.research } })
+        } else {
+          await sendEvent({
+            type: 'research.failed',
+            data: { message: result.error, retryable: true },
+          })
+        }
+      } catch (error) {
+        const descriptor = describeError(error)
+        const message = 'Não foi possível concluir a pesquisa agora. Tente novamente em instantes.'
+        const errorMessage = error instanceof Error ? error.message : String(error)
+        console.error('brand-research websocket failed', {
+          requestId,
+          brandId: brand.id,
+          providerRequestId: descriptor.providerRequestId,
+          code: descriptor.code,
+          status: descriptor.status,
+          message: errorMessage,
+          clientDisconnected,
+          error,
+        })
+        await repository.failBrandResearch(
+          userId,
+          brand.id,
+          message,
+          providerResponseId,
+        )
+        await sendEvent({
+          type: 'research.failed',
+          data: {
+            message,
+            code: descriptor.code,
+            retryable: descriptor.retryable,
+          },
+        }).catch(() => undefined)
+      } finally {
+        if (heartbeat) clearInterval(heartbeat)
+        await writeQueue.catch(() => undefined)
+        if (lockHeld) researchLocks.delete(brand.id)
+        if (socketOpen) {
+          try {
+            wsRef?.close(1000, 'research_complete')
+          } catch {
+            // ignore close races
+          }
+        }
+      }
+    }
+
+    return {
+      onOpen(_event, ws) {
+        wsRef = ws
+        heartbeat = setInterval(() => {
+          void sendEvent({ type: 'heartbeat', data: {} }).catch(() => undefined)
+        }, 15_000)
+        void runResearch()
+      },
+      onClose() {
+        clientDisconnected = true
+        socketOpen = false
+      },
+      onError() {
+        clientDisconnected = true
+        socketOpen = false
+      },
+    }
+  }))
+
+  app.post('/api/brands/:id/research', async (c) => {
+    if (!repository) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    if (!options.brandResearchService) {
+      throw new ApiRouteError(
+        503,
+        'BRAND_RESEARCH_NOT_CONFIGURED',
+        'A pesquisa de marca não está configurada.',
+      )
+    }
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    if (brand.research.status === 'running' || researchLocks.has(brand.id)) {
+      throw new ApiRouteError(
+        409,
+        'BRAND_RESEARCH_IN_PROGRESS',
+        'Já existe uma pesquisa em andamento para esta marca.',
+        { retryable: true },
+      )
+    }
+    enforceGenerationRateLimit(c)
+    researchLocks.add(brand.id)
+    const startedAt = new Date().toISOString()
+    try {
+      const started = await repository.startBrandResearch(userId, brand.id, startedAt)
+      if (!started) {
+        throw new ApiRouteError(
+          409,
+          'BRAND_RESEARCH_IN_PROGRESS',
+          'Já existe uma pesquisa em andamento para esta marca.',
+          { retryable: true },
+        )
+      }
+
+      let result: BrandResearchRunResult
+      try {
+        result = await options.brandResearchService.start({
+          userId,
+          brand: { ...brand, research: { ...brand.research, status: 'running', startedAt } },
+        })
+      } catch (error) {
+        await repository.failBrandResearch(
+          userId,
+          brand.id,
+          'Não foi possível iniciar a pesquisa. Tente novamente em instantes.',
+        )
+        const descriptor = describeError(error)
+        console.error('brand-research start failed', {
+          requestId: requestIdFrom(c),
+          brandId: brand.id,
+          providerRequestId: descriptor.providerRequestId,
+          code: descriptor.code,
+          status: descriptor.status,
+        })
+        return c.json(errorBody(requestIdFrom(c), {
+          code: descriptor.code === 'INTERNAL_ERROR' ? 'BRAND_RESEARCH_FAILED' : descriptor.code,
+          message: 'Não foi possível iniciar a pesquisa de marca.',
+          retryable: descriptor.retryable,
+        }), descriptor.status)
+      }
+
+      const linked = await repository.setBrandResearchProviderResponse(
+        userId,
+        brand.id,
+        result.providerResponseId,
+      )
+      if (!linked) {
+        throw new ApiRouteError(409, 'BRAND_RESEARCH_CONFLICT', 'A pesquisa não pôde ser vinculada à marca.')
+      }
+      const current = await persistResearchResult(userId, brand.id, result)
+      if (!current) {
+        throw new ApiRouteError(409, 'BRAND_RESEARCH_CONFLICT', 'A pesquisa mudou de estado. Atualize a página.')
+      }
+      return result.status === 'running'
+        ? c.json({ research: current.research }, 202)
+        : c.json({ research: current.research })
+    } finally {
+      researchLocks.delete(brand.id)
+    }
+  })
+
+  app.patch('/api/brands/:id/research', async (c) => {
+    if (!repository) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    if (brand.research.status !== 'ready' || !brand.research.report) {
+      throw new ApiRouteError(
+        409,
+        'BRAND_RESEARCH_NOT_READY',
+        'Conclua a pesquisa antes de editar o relatório.',
+      )
+    }
+    const input = await parseJson(c, brandResearchPatchRequestSchema)
+    if (JSON.stringify(input.report.sources) !== JSON.stringify(brand.research.report.sources)) {
+      throw new ApiRouteError(
+        422,
+        'BRAND_RESEARCH_EVIDENCE_LOCKED',
+        'As fontes auditadas não podem ser alteradas no editor. Faça uma nova pesquisa para renovar as evidências.',
+      )
+    }
+    const updated = await repository.updateBrandResearchReport(
+      userId,
+      brand.id,
+      input.expectedRevision,
+      input.report,
+      new Date().toISOString(),
+    )
+    if (!updated) {
+      throw new ApiRouteError(
+        409,
+        'BRAND_RESEARCH_REVISION_CONFLICT',
+        'Este relatório foi alterado em outra sessão. Recarregue a página antes de continuar.',
+        { retryable: true },
+      )
+    }
+    return c.json({ research: updated.research })
+  })
+
+  app.post('/api/brands/:id/research/approve', async (c) => {
+    if (!repository) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    if (brand.research.status !== 'ready' || !brand.research.report) {
+      throw new ApiRouteError(
+        409,
+        'BRAND_RESEARCH_NOT_READY',
+        'A pesquisa precisa terminar antes de você concluir a marca.',
+      )
+    }
+    const input = await parseJson(c, brandResearchApproveRequestSchema)
+    if (
+      input.report &&
+      JSON.stringify(input.report.sources) !== JSON.stringify(brand.research.report.sources)
+    ) {
+      throw new ApiRouteError(
+        422,
+        'BRAND_RESEARCH_EVIDENCE_LOCKED',
+        'As fontes auditadas não podem ser alteradas no editor. Faça uma nova pesquisa para renovar as evidências.',
+      )
+    }
+    const updated = await repository.approveBrandResearch(
+      userId,
+      brand.id,
+      input.expectedRevision,
+      new Date().toISOString(),
+      input.report,
+    )
+    if (!updated) {
+      throw new ApiRouteError(
+        409,
+        'BRAND_RESEARCH_REVISION_CONFLICT',
+        'Este relatório foi alterado em outra sessão. Recarregue a página antes de aprovar.',
+        { retryable: true },
+      )
+    }
+    return c.json({ research: updated.research })
+  })
+
+  app.get('/api/brands/:id/assets', async (c) => {
+    if (!repository || !assetStore) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const assets = await assetStore.listForBrand(userId, brand.id)
+    return c.json({ assets: assets.map(serializeAsset) })
+  })
+
+  app.post(
+    '/api/brands/:id/assets',
+    bodyLimit({
+      maxSize: Math.ceil(MAX_ASSET_DATA_URL_LENGTH * 1.05) + 16_384,
+      onError: (c) => c.json(errorBody(requestIdFrom(c), {
+        code: 'ASSET_TOO_LARGE',
+        message: 'O ativo excede o limite de 8 MiB.',
+        retryable: false,
+      }), 413),
+    }),
+    async (c) => {
+      if (!repository || !assetStore) {
+        throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+      }
+      const userId = currentSession(c).user.id
+      const brand = await repository.getBrand(userId, c.req.param('id'))
+      if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+      const input = await parseJson(c, assetCreateRequestSchema)
+      const decoded = decodeAssetDataUrl(input.dataUrl)
+      const extension = decoded.mimeType === 'image/jpeg'
+        ? 'jpg'
+        : decoded.mimeType === 'image/svg+xml'
+          ? 'svg'
+          : decoded.mimeType.split('/')[1]
+      const asset = await assetStore.put({
+        userId,
+        brandId: brand.id,
+        kind: input.kind,
+        name: input.name,
+        filename: `${input.name}.${extension}`,
+        notes: input.notes,
+        mimeType: decoded.mimeType,
+        content: decoded.content,
+        width: input.width,
+        height: input.height,
+      })
+      return c.json({ asset: serializeAsset(asset) }, 201)
+    },
+  )
+
+  app.get('/api/assets/:id/content', async (c) => {
+    if (!assetStore) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    const asset = await assetStore.getContent(currentSession(c).user.id, c.req.param('id'))
+    if (!asset) throw new ApiRouteError(404, 'ASSET_NOT_FOUND', 'Ativo não encontrado.')
+    c.header('content-type', asset.mimeType)
+    c.header('content-length', String(asset.byteSize))
+    c.header('content-disposition', `inline; filename*=UTF-8''${encodeURIComponent(asset.filename)}`)
+    c.header('content-security-policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+    c.header('x-content-type-options', 'nosniff')
+    return c.body(asset.content as Uint8Array<ArrayBuffer>)
+  })
+
+  app.delete('/api/assets/:id', async (c) => {
+    if (!assetStore) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    const deleted = await assetStore.delete(currentSession(c).user.id, c.req.param('id'))
+    if (!deleted) throw new ApiRouteError(404, 'ASSET_NOT_FOUND', 'Ativo não encontrado.')
+    return c.json({ deleted: true })
+  })
+
+  app.patch('/api/assets/:id', async (c) => {
+    if (!assetStore) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    const userId = currentSession(c).user.id
+    const assetId = c.req.param('id')
+    const current = await assetStore.get(userId, assetId)
+    if (!current) throw new ApiRouteError(404, 'ASSET_NOT_FOUND', 'Ativo não encontrado.')
+    const input = await parseJson(c, assetUpdateRequestSchema)
+
+    if (input.kind === 'logo') {
+      if (current.kind !== 'logo' && current.kind !== 'logo-variation') {
+        throw new ApiRouteError(
+          400,
+          'INVALID_ASSET_KIND',
+          'Só é possível promover logos oficiais a assinatura principal.',
+        )
+      }
+      if (!current.brandId) {
+        throw new ApiRouteError(400, 'BRAND_REQUIRED', 'Esta logo não está vinculada a uma marca.')
+      }
+      const promoted = await assetStore.promoteLogo(userId, current.brandId, assetId)
+      if (!promoted) throw new ApiRouteError(404, 'ASSET_NOT_FOUND', 'Ativo não encontrado.')
+      const updated = await assetStore.update(userId, assetId, {
+        name: input.name,
+        notes: input.notes,
+      })
+      return c.json({ asset: serializeAsset(updated ?? promoted) })
+    }
+
+    if (input.kind === 'logo-variation' && current.kind !== 'logo' && current.kind !== 'logo-variation') {
+      throw new ApiRouteError(
+        400,
+        'INVALID_ASSET_KIND',
+        'Só logos oficiais podem virar variação.',
+      )
+    }
+
+    const updated = await assetStore.update(userId, assetId, {
+      name: input.name,
+      notes: input.notes,
+      kind: input.kind,
+    })
+    if (!updated) throw new ApiRouteError(404, 'ASSET_NOT_FOUND', 'Ativo não encontrado.')
+    return c.json({ asset: serializeAsset(updated) })
+  })
+
+  app.post(
+    '/api/assets/describe',
+    bodyLimit({
+      maxSize: Math.ceil(MAX_ASSET_DATA_URL_LENGTH * 1.05) + 16_384,
+      onError: (c) => c.json(errorBody(requestIdFrom(c), {
+        code: 'ASSET_TOO_LARGE',
+        message: 'A imagem excede o limite de 8 MiB.',
+        retryable: false,
+      }), 413),
+    }),
+    async (c) => {
+      if (!options.logoDescribeService) {
+        throw new ApiRouteError(
+          503,
+          'OPENAI_NOT_CONFIGURED',
+          'Configure OPENAI_API_KEY no servidor para descrever logos com IA.',
+        )
+      }
+      const input = await parseJson(c, assetDescribeRequestSchema)
+      if (!input.dataUrl) {
+        throw new ApiRouteError(400, 'ASSET_IMAGE_REQUIRED', 'Envie a imagem da logo para descrever.')
+      }
+      decodeAssetDataUrl(input.dataUrl)
+      try {
+        const description = await options.logoDescribeService.describe({
+          dataUrl: input.dataUrl,
+          brandName: input.brandName,
+        })
+        return c.json({ description })
+      } catch (error) {
+        const descriptor = describeError(error)
+        throw new ApiRouteError(
+          descriptor.status,
+          descriptor.code,
+          descriptor.message,
+          { retryable: descriptor.retryable },
+        )
+      }
+    },
+  )
+
+  app.post('/api/assets/:id/describe', async (c) => {
+    if (!assetStore) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    if (!options.logoDescribeService) {
+      throw new ApiRouteError(
+        503,
+        'OPENAI_NOT_CONFIGURED',
+        'Configure OPENAI_API_KEY no servidor para descrever logos com IA.',
+      )
+    }
+    const userId = currentSession(c).user.id
+    const asset = await assetStore.getContent(userId, c.req.param('id'))
+    if (!asset) throw new ApiRouteError(404, 'ASSET_NOT_FOUND', 'Ativo não encontrado.')
+    if (asset.kind !== 'logo' && asset.kind !== 'logo-variation') {
+      throw new ApiRouteError(400, 'INVALID_ASSET_KIND', 'Só é possível descrever logos oficiais.')
+    }
+    let brandName: string | undefined
+    try {
+      const raw = await c.req.text()
+      if (raw.trim()) {
+        const parsed = assetDescribeRequestSchema.safeParse(JSON.parse(raw))
+        if (!parsed.success) {
+          throw new ApiRouteError(400, 'VALIDATION_ERROR', 'Revise os dados enviados.', {
+            details: parsed.error.issues.map((issue) => ({
+              path: issue.path.join('.'),
+              message: issue.message,
+            })),
+          })
+        }
+        brandName = parsed.data.brandName
+      }
+    } catch (error) {
+      if (error instanceof ApiRouteError) throw error
+      throw new ApiRouteError(400, 'INVALID_JSON', 'Envie um corpo JSON válido.')
+    }
+    if (!brandName && asset.brandId && repository) {
+      const brand = await repository.getBrand(userId, asset.brandId)
+      brandName = brand?.name
+    }
+    try {
+      const description = await options.logoDescribeService.describe({
+        dataUrl: dataUrlFromStoredAsset(asset),
+        brandName,
+      })
+      return c.json({ description })
+    } catch (error) {
+      const descriptor = describeError(error)
+      throw new ApiRouteError(
+        descriptor.status,
+        descriptor.code,
+        descriptor.message,
+        { retryable: descriptor.retryable },
+      )
+    }
+  })
+
+  app.get('/api/campaigns', async (c) => {
+    if (!repository || !assetStore) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const records = await repository.listCampaigns(userId)
+    const brands = await repository.listBrands(userId)
+    const brandMap = new Map(brands.map((brand) => [brand.id, brand]))
+    const bundles = await Promise.all(records.map((record) => repository.getCampaign(userId, record.id)))
+    const campaigns = await Promise.all(
+      bundles.filter((bundle): bundle is CampaignBundle => Boolean(bundle))
+        .map((bundle) => serializeCampaign(bundle, assetStore, brandMap.get(bundle.campaign.brandId))),
+    )
+    return c.json({ campaigns })
+  })
+
+  app.post('/api/campaigns', async (c) => {
+    if (!repository || !assetStore) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const input = await parseJson(c, campaignCreateRequestSchema)
+    const brand = await repository.getBrand(userId, input.brandId)
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const requestedAssetIds = [...new Set([
+      ...(input.assetIds ?? []),
+      ...(input.resources ?? []).map((resource) => resource.assetId),
+    ])]
+    const ownedAssets = await assetStore.getMany(userId, requestedAssetIds) as AssetRecord[]
+    if (
+      ownedAssets.length !== requestedAssetIds.length ||
+      ownedAssets.some((asset) => asset.brandId !== brand.id)
+    ) {
+      throw new ApiRouteError(400, 'INVALID_CAMPAIGN_ASSETS', 'Use somente ativos desta marca na campanha.')
+    }
+    const postsPerWeek = parsePostsPerWeek(input.postsPerWeek, input.frequency)
+    const frequency = input.frequency?.trim() || `${postsPerWeek} publicações por semana`
+    const declaredResources = new Map(
+      (input.resources ?? []).map((resource) => [resource.assetId, resource]),
+    )
+    const ownedAssetMap = new Map(ownedAssets.map((asset) => [asset.id, asset]))
+    const resources = requestedAssetIds.map((assetId) => {
+      const declared = declaredResources.get(assetId)
+      const asset = ownedAssetMap.get(assetId)
+      if (!asset) throw new ApiRouteError(400, 'INVALID_CAMPAIGN_ASSETS', 'Ativo inválido na campanha.')
+      return {
+        assetId,
+        role: declared?.role ?? resourceRoleForAsset(asset),
+        notes: declared?.notes ?? '',
+      }
+    })
+    const bundle = await repository.createCampaign(userId, {
+      brandId: brand.id,
+      title: (input.title || input.name || '').trim(),
+      theme: input.theme,
+      objective: input.objective,
+      offer: input.offer ?? '',
+      channels: input.channels,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      timezone: input.timezone || brand.timezone,
+      postsPerWeek,
+      frequency,
+      notes: input.notes ?? '',
+    }, resources)
+    return c.json({ campaign: await serializeCampaign(bundle, assetStore, brand) }, 201)
+  })
+
+  app.get('/api/campaigns/:id', async (c) => {
+    if (!repository || !assetStore) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const bundle = await repository.getCampaign(currentSession(c).user.id, c.req.param('id'))
+    if (!bundle) throw new ApiRouteError(404, 'CAMPAIGN_NOT_FOUND', 'Campanha não encontrada.')
+    const brand = await repository.getBrand(bundle.campaign.userId, bundle.campaign.brandId)
+    return c.json({ campaign: await serializeCampaign(bundle, assetStore, brand) })
+  })
+
+  app.post('/api/campaigns/:id/assets', async (c) => {
+    if (!repository || !assetStore) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const input = await parseJson(c, z.object({
+      assetIds: z.array(z.string().trim().min(1).max(128)).max(64),
+    }).strict())
+    const userId = currentSession(c).user.id
+    const campaign = await repository.getCampaign(userId, c.req.param('id'))
+    if (!campaign) throw new ApiRouteError(404, 'CAMPAIGN_NOT_FOUND', 'Campanha não encontrada.')
+    const uniqueIds = [...new Set(input.assetIds)]
+    const ownedAssets = await assetStore.getMany(userId, uniqueIds) as AssetRecord[]
+    if (
+      ownedAssets.length !== uniqueIds.length ||
+      ownedAssets.some((asset) => asset.brandId !== campaign.campaign.brandId)
+    ) {
+      throw new ApiRouteError(400, 'INVALID_CAMPAIGN_ASSETS', 'Use somente ativos desta marca na campanha.')
+    }
+    const updated = await repository.attachCampaignAssets(userId, campaign.campaign.id, uniqueIds)
+    if (!updated) throw new ApiRouteError(404, 'CAMPAIGN_NOT_FOUND', 'Campanha não encontrada.')
+    const brand = await repository.getBrand(userId, updated.campaign.brandId)
+    return c.json({ campaign: await serializeCampaign(updated, assetStore, brand) })
+  })
+
+  app.post('/api/campaigns/:id/generate', async (c) => {
+    if (!repository || !assetStore || !options.campaignService) {
+      throw new ApiRouteError(503, 'CAMPAIGN_PLANNER_NOT_CONFIGURED', 'O planejador de campanhas não está configurado.')
+    }
+    const session = currentSession(c)
+    const bundle = await repository.getCampaign(session.user.id, c.req.param('id'))
+    if (!bundle) throw new ApiRouteError(404, 'CAMPAIGN_NOT_FOUND', 'Campanha não encontrada.')
+    const brand = await repository.getBrand(session.user.id, bundle.campaign.brandId)
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const assets = await assetStore.getMany(session.user.id, bundle.assetIds) as AssetRecord[]
+    enforceGenerationRateLimit(c)
+
+    let generated
+    try {
+      generated = await options.campaignService.generate({
+        userId: session.user.id,
+        brand,
+        campaign: bundle.campaign,
+        assets,
+      })
+    } catch (error) {
+      console.error('campaign-generation failed', {
+        requestId: requestIdFrom(c),
+        campaignId: bundle.campaign.id,
+        error,
+      })
+      throw new ApiRouteError(502, 'CAMPAIGN_GENERATION_FAILED', 'Não foi possível montar o plano agora. Tente novamente.', {
+        retryable: true,
+      })
+    }
+
+    const allowedAssets = new Set(bundle.assetIds)
+    const allowedChannels = new Set(bundle.campaign.channels.map((channel) => channel.toLocaleLowerCase('pt-BR')))
+    const plan: CampaignPlanData = {
+      ...generated.plan,
+      posts: generated.plan.posts.map((post) => ({
+        ...post,
+        channel: allowedChannels.has(post.channel.toLocaleLowerCase('pt-BR'))
+          ? post.channel
+          : bundle.campaign.channels[0] ?? post.channel,
+        assetIds: post.assetIds.filter((assetId) => allowedAssets.has(assetId)),
+      })),
+    }
+    const updated = await repository.replaceCampaignPlan(
+      session.user.id,
+      bundle.campaign.id,
+      generated.engine,
+      plan,
+    )
+    if (!updated) throw new ApiRouteError(404, 'CAMPAIGN_NOT_FOUND', 'Campanha não encontrada.')
+    return c.json({ campaign: await serializeCampaign(updated, assetStore, brand) })
+  })
+
+  const creativeBodySchema = creativeRequestSchema.omit({
+    campaignId: true,
+    postId: true,
+  })
+
+  app.post('/api/campaigns/:id/posts/:postId/creative', async (c) => {
+    if (!repository || !assetStore) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    if (!creativeService) {
+      throw new ApiRouteError(503, 'OPENAI_NOT_CONFIGURED', 'Configure OPENAI_API_KEY para gerar o criativo.')
+    }
+    const input = await parseJson(c, creativeBodySchema)
+    const session = currentSession(c)
+    const bundle = await repository.getCampaign(session.user.id, c.req.param('id'))
+    if (!bundle) throw new ApiRouteError(404, 'CAMPAIGN_NOT_FOUND', 'Campanha não encontrada.')
+    const post = await repository.getCampaignPost(session.user.id, bundle.campaign.id, c.req.param('postId'))
+    if (!post) throw new ApiRouteError(404, 'CAMPAIGN_POST_NOT_FOUND', 'Publicação não encontrada.')
+    const brand = await repository.getBrand(session.user.id, bundle.campaign.brandId)
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    enforceGenerationRateLimit(c)
+
+    const releaseLock = acquireCreativeLocks([
+      `${session.user.id}:${bundle.campaign.id}:${post.id}`,
+    ])
+    if (!releaseLock) {
+      throw new ApiRouteError(
+        409,
+        'CREATIVE_GENERATION_IN_PROGRESS',
+        'Já existe uma geração em andamento para esta publicação.',
+        { retryable: true },
+      )
+    }
+    try {
+      let result
+      try {
+        result = await creativeService.generatePost({
+          requestId: requestIdFrom(c),
+          userId: session.user.id,
+          brand,
+          bundle,
+          post,
+          input,
+        })
+      } catch (error) {
+        if (error instanceof CreativeServiceError) {
+          throw new ApiRouteError(error.status, error.code, error.message, {
+            retryable: error.retryable,
+          })
+        }
+        throw error
+      }
+      const firstAsset = result.generated[0]?.asset
+      if (!firstAsset) {
+        const firstFailure = result.failures[0]
+        throw new ApiRouteError(
+          502,
+          firstFailure?.code ?? 'CREATIVE_GENERATION_FAILED',
+          firstFailure?.message ?? 'Não foi possível gerar o criativo.',
+          { retryable: firstFailure?.retryable ?? true },
+        )
+      }
+      return c.json({
+        asset: serializeAsset(firstAsset),
+        assets: result.generated.map((item) => serializeAsset(item.asset)),
+        results: result.generated.map((item) => ({
+          postId: item.postId,
+          placement: item.placement,
+          aspectRatio: item.aspectRatio,
+          includeLogo: item.includeLogo,
+          asset: serializeAsset(item.asset),
+        })),
+        failures: result.failures,
+        campaign: await serializeCampaign(result.campaign, assetStore, brand),
+      })
+    } finally {
+      releaseLock()
+    }
+  })
+
+  app.post('/api/campaigns/:id/creatives', async (c) => {
+    if (!repository || !assetStore) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    if (!creativeService) {
+      throw new ApiRouteError(503, 'OPENAI_NOT_CONFIGURED', 'Configure OPENAI_API_KEY para gerar os criativos.')
+    }
+    const input = await parseJson(c, bulkCreativeRequestSchema)
+    const session = currentSession(c)
+    let bundle = await repository.getCampaign(session.user.id, c.req.param('id'))
+    if (!bundle) throw new ApiRouteError(404, 'CAMPAIGN_NOT_FOUND', 'Campanha não encontrada.')
+    const brand = await repository.getBrand(session.user.id, bundle.campaign.brandId)
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const requestedPostIds = input.postIds ? new Set(input.postIds) : undefined
+    const posts = requestedPostIds
+      ? bundle.posts.filter((post) => requestedPostIds.has(post.id))
+      : bundle.posts
+    if (requestedPostIds && posts.length !== requestedPostIds.size) {
+      throw new ApiRouteError(
+        404,
+        'CAMPAIGN_POST_NOT_FOUND',
+        'Uma ou mais publicações não existem nesta campanha.',
+      )
+    }
+    if (posts.length === 0) {
+      throw new ApiRouteError(422, 'CAMPAIGN_HAS_NO_POSTS', 'Gere o plano da campanha antes dos criativos.')
+    }
+    enforceGenerationRateLimit(c)
+    const campaignId = bundle.campaign.id
+    const originalCampaignAssetIds = [...bundle.assetIds]
+    const releaseLocks = acquireCreativeLocks(posts.map(
+      (post) => `${session.user.id}:${campaignId}:${post.id}`,
+    ))
+    if (!releaseLocks) {
+      throw new ApiRouteError(
+        409,
+        'CREATIVE_GENERATION_IN_PROGRESS',
+        'Uma das publicações selecionadas já possui geração em andamento.',
+        { retryable: true },
+      )
+    }
+    try {
+      const generated = [] as Array<{
+        postId: string
+        placement: string
+        aspectRatio: string
+        includeLogo: boolean
+        asset: ReturnType<typeof serializeAsset>
+      }>
+      const failures = [] as Array<{
+        postId: string
+        placement: string
+        aspectRatio: string
+        code: string
+        message: string
+        retryable: boolean
+      }>
+      let skipped = 0
+      let remainingCalls = MAX_BULK_CREATIVE_CALLS
+      for (const initialPost of posts) {
+        const post = bundle.posts.find((candidate) => candidate.id === initialPost.id) ?? initialPost
+        let postResult
+        try {
+          postResult = await creativeService.generatePost({
+            requestId: `${requestIdFrom(c)}:${post.id}`,
+            userId: session.user.id,
+            brand,
+            bundle: { ...bundle, assetIds: originalCampaignAssetIds },
+            post,
+            input: {
+              instructions: input.instructions,
+              includeLogo: input.includeLogo,
+              quality: input.quality,
+              format: input.format,
+              skipExisting: input.skipExisting ?? true,
+            },
+            maxCalls: remainingCalls,
+          })
+        } catch (error) {
+          if (error instanceof CreativeServiceError) {
+            throw new ApiRouteError(error.status, error.code, error.message, {
+              retryable: error.retryable,
+            })
+          }
+          throw error
+        }
+        remainingCalls = Math.max(0, remainingCalls - postResult.callsAttempted)
+        skipped += postResult.skipped
+        failures.push(...postResult.failures)
+        generated.push(...postResult.generated.map((item) => ({
+          postId: item.postId,
+          placement: item.placement,
+          aspectRatio: item.aspectRatio,
+          includeLogo: item.includeLogo,
+          asset: serializeAsset(item.asset),
+        })))
+        bundle = postResult.campaign
+      }
+
+      return c.json({
+        campaign: await serializeCampaign(bundle, assetStore, brand),
+        generated: generated.length,
+        skipped,
+        failures,
+        results: generated,
+        callLimit: MAX_BULK_CREATIVE_CALLS,
+      })
+    } finally {
+      releaseLocks()
+    }
+  })
+
+  app.post(
+    '/api/image-generation',
+    bodyLimit({
+      maxSize: Math.ceil(MAX_TOTAL_IMAGE_BYTES * 1.5),
+      onError: (c) => c.json(errorBody(requestIdFrom(c), {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'O envio excede o limite de 72 MB.',
+        retryable: false,
+      }), 413),
+    }),
+    async (c) => {
+      const requestId = requestIdFrom(c)
+      let body: unknown
+
+      try {
+        body = await c.req.json()
+      } catch {
+        return c.json(errorBody(requestId, {
+          code: 'INVALID_JSON',
+          message: 'Envie um corpo JSON válido.',
+          retryable: false,
+        }), 400)
+      }
+
+      const parsed = imageGenerationRequestSchema.safeParse(body)
+      if (!parsed.success) {
+        const details = parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        }))
+        const isTooLarge = details.some((issue) => issue.message.includes('limite'))
+
+        return c.json(errorBody(requestId, {
+          code: isTooLarge ? 'PAYLOAD_TOO_LARGE' : 'VALIDATION_ERROR',
+          message: isTooLarge ? 'As imagens excedem os limites permitidos.' : 'Revise os dados enviados.',
+          retryable: false,
+          details,
+        }), isTooLarge ? 413 : 400)
+      }
+
+      if (!options.imageService) {
+        return c.json(errorBody(requestId, {
+          code: 'OPENAI_NOT_CONFIGURED',
+          message: 'Configure OPENAI_API_KEY no servidor para gerar imagens.',
+          retryable: false,
+        }), 503)
+      }
+
+      try {
+        const exactLogoRequested = c.req.query('includeLogo') === '1'
+        const brandId = c.req.query('brandId')?.trim()
+        let generationRequest = parsed.data
+        let composition: {
+          logo: NonNullable<Awaited<ReturnType<typeof selectBrandLogo>>>
+          preset: CampaignPlacementPreset
+        } | undefined
+
+        if (exactLogoRequested) {
+          if (!brandId || brandId.length > 128) {
+            throw new ApiRouteError(
+              400,
+              'BRAND_ID_REQUIRED',
+              'Informe uma marca válida para aplicar a logo oficial.',
+            )
+          }
+          if (!repository || !assetStore) {
+            throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+          }
+          const session = currentSession(c)
+          const brand = await repository.getBrand(session.user.id, brandId)
+          if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+          const logo = await selectBrandLogo(assetStore, session.user.id, brand.id)
+          if (logo) {
+            const preset = studioCompositionPreset(parsed.data)
+            generationRequest = {
+              ...parsed.data,
+              prompt: [
+                parsed.data.prompt,
+                'A logo oficial será aplicada pixel a pixel pelo servidor depois da geração.',
+                'NÃO desenhe, simule, escreva, reconstrua, estilize nem invente logo, símbolo da marca ou marca d’água.',
+                safeAreaInstruction(preset),
+              ].join('\n\n'),
+            }
+            delete generationRequest.compiledPrompt
+            composition = { logo, preset }
+          }
+        }
+
+        enforceGenerationRateLimit(c)
+        const result = await options.imageService.generate(generationRequest, requestId)
+        if (!composition) return c.json(result)
+        const generatedContent = Buffer.from(result.imageBase64, 'base64')
+        const composed = await composeCreative({
+          generatedContent,
+          logo: composition.logo,
+          preset: composition.preset,
+          outputFormat: generationRequest.output.format,
+        })
+        return c.json({
+          ...result,
+          imageBase64: Buffer.from(composed.content).toString('base64'),
+          width: composed.width,
+          height: composed.height,
+          format: outputFormatLabel(generationRequest.output.format),
+        })
+      } catch (error) {
+        if (error instanceof ApiRouteError) throw error
+        const descriptor = describeError(error)
+        console.error('image-generation failed', {
+          requestId,
+          providerRequestId: descriptor.providerRequestId,
+          code: descriptor.code,
+          status: descriptor.status,
+        })
+        return c.json(errorBody(requestId, descriptor), descriptor.status)
+      }
+    },
+  )
+
+  app.notFound((c) => c.json(errorBody(requestIdFrom(c), {
+    code: 'NOT_FOUND',
+    message: 'Rota não encontrada.',
+    retryable: false,
+  }), 404))
+
+  app.onError((error, c) => {
+    const requestId = requestIdFrom(c)
+    if (error instanceof ApiRouteError) {
+      return c.json(errorBody(requestId, {
+        code: error.code,
+        message: error.message,
+        retryable: error.retryable,
+        details: error.details,
+      }), error.status)
+    }
+    if (error instanceof AuthServiceError) {
+      return c.json(errorBody(requestId, {
+        code: error.code,
+        message: error.message,
+        retryable: false,
+      }), error.status)
+    }
+    if (error instanceof AssetValidationError) {
+      const status = error.code === 'ASSET_TOO_LARGE' ? 413 : 415
+      return c.json(errorBody(requestId, {
+        code: error.code,
+        message: error.message,
+        retryable: false,
+      }), status)
+    }
+    console.error('unhandled api error', { requestId, error })
+    return c.json(errorBody(requestId, {
+      code: 'INTERNAL_ERROR',
+      message: 'Erro interno no servidor.',
+      retryable: false,
+    }), 500)
+  })
+
+  return app
+}

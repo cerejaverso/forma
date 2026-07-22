@@ -1,0 +1,31 @@
+{
+  "name": "forma-image-studio",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run build:contracts && concurrently -n api,web -c magenta,cyan \"npm run dev --workspace @forma/api\" \"npm run dev --workspace @forma/web\"",
+    "dev:api": "npm run build:contracts && npm run dev --workspace @forma/api",
+    "dev:web": "npm run build:contracts && npm run dev --workspace @forma/web",
+    "build": "npm run build:contracts && npm run build --workspace @forma/api && npm run build --workspace @forma/web",
+    "build:api": "npm run build:contracts && npm run build --workspace @forma/api",
+    "build:contracts": "npm run build --workspace @forma/contracts",
+    "build:web": "npm run build:contracts && npm run build --workspace @forma/web",
+    "lint": "npm run lint --workspaces --if-present",
+    "lint:api": "npm run lint --workspace @forma/api",
+    "lint:web": "npm run lint --workspace @forma/web",
+    "test": "npm run build:contracts && npm run test --workspace @forma/api",
+    "typecheck": "npm run build:contracts && npm run typecheck --workspaces --if-present",
+    "typecheck:api": "npm run build:contracts && npm run typecheck --workspace @forma/api",
+    "typecheck:web": "npm run build:contracts && npm run typecheck --workspace @forma/web",
+    "tunnel": "bash scripts/tunnel.sh",
+    "promote-admin": "npm run promote-admin --workspace @forma/api --",
+    "reset-password": "npm run reset-password --workspace @forma/api --"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

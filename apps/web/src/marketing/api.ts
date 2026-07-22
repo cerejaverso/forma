@@ -1,0 +1,393 @@
+import type { CampaignCreateRequest } from '@forma/contracts'
+import type {
+  ApiList,
+  Asset,
+  Brand,
+  BrandInput,
+  BrandResearchReport,
+  BrandResearchSnapshot,
+  BrandResearchStreamEvent,
+  Campaign,
+  GenerationAspectRatio,
+  User,
+  UserRole,
+  AdminOverview,
+  AdminUserSummary,
+} from './types'
+
+export type ApiErrorDetail = {
+  path: string
+  message: string
+}
+
+type ApiErrorBody = {
+  error?: string | { message?: string; details?: ApiErrorDetail[] }
+  message?: string
+  details?: ApiErrorDetail[]
+}
+
+export class ApiError extends Error {
+  status: number
+  details?: ApiErrorDetail[]
+
+  constructor(message: string, status: number, details?: ApiErrorDetail[]) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.details = details
+  }
+}
+
+export class StreamDisconnectedError extends Error {
+  readonly code = 'STREAM_DISCONNECTED'
+
+  constructor(message = 'A conexão ao vivo caiu, mas a pesquisa pode continuar em segundo plano.') {
+    super(message)
+    this.name = 'StreamDisconnectedError'
+  }
+}
+
+export function isStreamDisconnectedError(error: unknown): error is StreamDisconnectedError {
+  return error instanceof StreamDisconnectedError
+}
+
+async function errorForResponse(response: Response) {
+  let body: ApiErrorBody | undefined
+  try {
+    body = await response.json() as ApiErrorBody
+  } catch {
+    body = undefined
+  }
+  const nested = typeof body?.error === 'object' ? body.error : undefined
+  const nestedMessage = nested?.message
+  const flatMessage = typeof body?.error === 'string' ? body.error : undefined
+  const details = nested?.details ?? body?.details
+  return new ApiError(
+    body?.message ?? nestedMessage ?? flatMessage ?? 'Não foi possível concluir esta ação.',
+    response.status,
+    details,
+  )
+}
+
+async function request<T>(path: string, options: RequestInit = {}) {
+  const method = options.method?.toUpperCase() ?? 'GET'
+  const headers = new Headers(options.headers)
+  if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
+  if (method !== 'GET' && method !== 'HEAD') headers.set('X-Forma-CSRF', '1')
+
+  const response = await fetch(path, {
+    ...options,
+    headers,
+    credentials: 'include',
+  })
+
+  if (!response.ok) {
+    throw await errorForResponse(response)
+  }
+
+  if (response.status === 204) return undefined as T
+  return response.json() as Promise<T>
+}
+
+function unwrap<T>(value: T | { data?: T; item?: T; brand?: T; asset?: T; campaign?: T }) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const wrapped = value as { data?: T; item?: T; brand?: T; asset?: T; campaign?: T }
+    return wrapped.data ?? wrapped.item ?? wrapped.brand ?? wrapped.asset ?? wrapped.campaign ?? value as T
+  }
+  return value as T
+}
+
+function unwrapList<T>(value: ApiList<T> | { brands?: T[]; campaigns?: T[]; assets?: T[] }) {
+  if (Array.isArray(value)) return value
+  const wrapped = value as { items?: T[]; data?: T[]; brands?: T[]; campaigns?: T[]; assets?: T[] }
+  return wrapped.items ?? wrapped.data ?? wrapped.brands ?? wrapped.campaigns ?? wrapped.assets ?? []
+}
+
+function asUser(user: User): User {
+  return {
+    ...user,
+    role: user.role === 'admin' ? 'admin' : 'user',
+  }
+}
+
+export const marketingApi = {
+  async me(): Promise<User | null> {
+    const result = await request<User | { user?: User }>('/api/auth/me')
+    if ('user' in result) return result.user ? asUser(result.user) : null
+    return asUser(result as User)
+  },
+
+  async login(input: { email: string; password: string }) {
+    const result = await request<User | { user: User }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return asUser('user' in result ? result.user : result)
+  },
+
+  async register(input: { name: string; email: string; password: string }) {
+    const result = await request<User | { user: User }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return asUser('user' in result ? result.user : result)
+  },
+
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+
+  async brands() {
+    return unwrapList(await request<ApiList<Brand> | { brands?: Brand[] }>('/api/brands'))
+  },
+
+  async brand(id: string) {
+    return unwrap(await request<Brand | { data?: Brand; item?: Brand; brand?: Brand }>(`/api/brands/${id}`))
+  },
+
+  async createBrand(input: BrandInput) {
+    return unwrap(await request<Brand | { data?: Brand; item?: Brand; brand?: Brand }>('/api/brands', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }))
+  },
+
+  async updateBrand(id: string, input: BrandInput) {
+    return unwrap(await request<Brand | { data?: Brand; item?: Brand; brand?: Brand }>(`/api/brands/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }))
+  },
+
+  async brandResearch(id: string) {
+    const value = await request<{ research: BrandResearchSnapshot }>(`/api/brands/${id}/research`)
+    return value.research
+  },
+
+  async researchBrand(id: string) {
+    const value = await request<{ research: BrandResearchSnapshot }>(`/api/brands/${id}/research`, {
+      method: 'POST',
+    })
+    return value.research
+  },
+
+  async researchBrandStream(
+    id: string,
+    onEvent: (event: BrandResearchStreamEvent) => void,
+    signal?: AbortSignal,
+  ) {
+    const url = new URL(`/api/brands/${id}/research/ws`, window.location.origin)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+
+    return new Promise<BrandResearchSnapshot>((resolve, reject) => {
+      let settled = false
+      let completed: BrandResearchSnapshot | null = null
+      let streamError: string | null = null
+      let opened = false
+      const ws = new WebSocket(url)
+
+      const settle = (fn: () => void) => {
+        if (settled) return
+        settled = true
+        signal?.removeEventListener('abort', onAbort)
+        fn()
+      }
+
+      const onAbort = () => {
+        try {
+          ws.close(1000, 'client_abort')
+        } catch {
+          // ignore
+        }
+        settle(() => reject(new StreamDisconnectedError()))
+      }
+
+      if (signal) {
+        if (signal.aborted) {
+          onAbort()
+          return
+        }
+        signal.addEventListener('abort', onAbort, { once: true })
+      }
+
+      ws.addEventListener('open', () => {
+        opened = true
+      })
+
+      ws.addEventListener('message', (message) => {
+        if (typeof message.data !== 'string') return
+        let event: BrandResearchStreamEvent
+        try {
+          event = JSON.parse(message.data) as BrandResearchStreamEvent
+        } catch {
+          return
+        }
+        onEvent(event)
+        if (event.type === 'report.completed') completed = event.data.research
+        if (event.type === 'research.failed') streamError = event.data.message
+      })
+
+      ws.addEventListener('error', () => {
+        if (opened) return
+        settle(() => reject(new ApiError('A conexão de pesquisa não pôde ser aberta.', 502)))
+      })
+
+      ws.addEventListener('close', () => {
+        const ready = completed
+        const failed = streamError
+        if (ready) {
+          settle(() => resolve(ready))
+          return
+        }
+        if (failed) {
+          settle(() => reject(new ApiError(failed, 502)))
+          return
+        }
+        // Client/tunnel drop without a terminal event: server may still finalize.
+        settle(() => reject(new StreamDisconnectedError()))
+      })
+    })
+  },
+
+  async updateBrandResearch(id: string, expectedRevision: number, report: BrandResearchReport) {
+    const value = await request<{ research: BrandResearchSnapshot }>(`/api/brands/${id}/research`, {
+      method: 'PATCH',
+      body: JSON.stringify({ expectedRevision, report }),
+    })
+    return value.research
+  },
+
+  async approveBrandResearch(id: string, expectedRevision: number, report?: BrandResearchReport) {
+    const value = await request<{ research: BrandResearchSnapshot }>(`/api/brands/${id}/research/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ expectedRevision, ...(report ? { report } : {}) }),
+    })
+    return value.research
+  },
+
+  async assets(brandId: string) {
+    return unwrapList(await request<ApiList<Asset> | { assets?: Asset[] }>(`/api/brands/${brandId}/assets`))
+  },
+
+  async createAsset(brandId: string, input: Omit<Asset, 'id' | 'brandId' | 'createdAt'>) {
+    return unwrap(await request<Asset | { data?: Asset; item?: Asset; asset?: Asset }>(`/api/brands/${brandId}/assets`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }))
+  },
+
+  async updateAsset(id: string, input: { name?: string; notes?: string; kind?: 'logo' | 'logo-variation' }) {
+    return unwrap(await request<Asset | { data?: Asset; item?: Asset; asset?: Asset }>(`/api/assets/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }))
+  },
+
+  async describeAssetImage(input: { dataUrl: string; brandName?: string }) {
+    const value = await request<{ description: string }>('/api/assets/describe', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return value.description
+  },
+
+  async describeAsset(id: string, brandName?: string) {
+    const value = await request<{ description: string }>(`/api/assets/${id}/describe`, {
+      method: 'POST',
+      body: JSON.stringify(brandName ? { brandName } : {}),
+    })
+    return value.description
+  },
+
+  deleteAsset: (id: string) => request<void>(`/api/assets/${id}`, { method: 'DELETE' }),
+
+  async campaigns() {
+    return unwrapList(await request<ApiList<Campaign> | { campaigns?: Campaign[] }>('/api/campaigns'))
+  },
+
+  async campaign(id: string) {
+    return unwrap<Campaign>(await request<Campaign | { data?: Campaign; item?: Campaign; campaign?: Campaign }>(`/api/campaigns/${id}`))
+  },
+
+  async createCampaign(input: CampaignCreateRequest) {
+    return unwrap<Campaign>(await request<Campaign | { data?: Campaign; item?: Campaign; campaign?: Campaign }>('/api/campaigns', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }))
+  },
+
+  async generateCampaign(id: string) {
+    const value = await request<Campaign | { campaign?: Campaign; data?: Campaign }>(`/api/campaigns/${id}/generate`, {
+      method: 'POST',
+    })
+    if ('campaign' in value && value.campaign) return value.campaign
+    return unwrap<Campaign>(value)
+  },
+
+  async generatePostCreative(campaignId: string, postId: string, input: {
+    aspectRatio?: GenerationAspectRatio
+    placement?: string
+    includeLogo?: boolean
+    instructions?: string
+  } = {}) {
+    const value = await request<{ campaign?: Campaign; data?: Campaign; asset?: Asset } | Campaign>(`/api/campaigns/${campaignId}/posts/${postId}/creative`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    const wrapped = value as { campaign?: Campaign; asset?: Asset }
+    return {
+      campaign: wrapped.campaign ?? unwrap<Campaign>(value),
+      asset: wrapped.asset,
+    }
+  },
+
+  async generateCampaignCreatives(campaignId: string, input: {
+    postIds?: string[]
+    skipExisting?: boolean
+    includeLogo?: boolean
+    instructions?: string
+  } = {}) {
+    const value = await request<{
+      campaign?: Campaign
+      data?: Campaign
+      generated?: number | unknown[]
+      skipped?: number | unknown[]
+      failures?: Array<{ postId?: string; message?: string }>
+    } | Campaign>(`/api/campaigns/${campaignId}/creatives`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    const wrapped = value as {
+      campaign?: Campaign
+      generated?: number | unknown[]
+      skipped?: number | unknown[]
+      failures?: Array<{ postId?: string; message?: string }>
+    }
+    return {
+      campaign: wrapped.campaign ?? unwrap<Campaign>(value),
+      generated: Array.isArray(wrapped.generated) ? wrapped.generated.length : wrapped.generated ?? 0,
+      skipped: Array.isArray(wrapped.skipped) ? wrapped.skipped.length : wrapped.skipped ?? 0,
+      failures: wrapped.failures ?? [],
+    }
+  },
+
+  async adminOverview() {
+    const value = await request<{ overview: AdminOverview }>('/api/admin/overview')
+    return value.overview
+  },
+
+  async adminUsers() {
+    const value = await request<{ users: AdminUserSummary[] }>('/api/admin/users')
+    return value.users
+  },
+
+  async adminSetRole(userId: string, role: UserRole) {
+    const value = await request<{ user: User }>(`/api/admin/users/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    })
+    return value.user
+  },
+}
+
+export function toMessage(error: unknown) {
+  return error instanceof Error ? error.message : 'Algo saiu do ritmo. Tente novamente.'
+}
