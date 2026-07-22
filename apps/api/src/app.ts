@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   MAX_ASSET_DATA_URL_LENGTH,
   MAX_TOTAL_IMAGE_BYTES,
@@ -17,12 +18,15 @@ import {
   loginRequestSchema,
   registerRequestSchema,
   adminSetRoleRequestSchema,
+  metaConnectedAssetsSchema,
+  metaConnectScopeSchema,
   type CampaignPlacementPreset,
   type CampaignResourceRole,
   type GenerationAspectRatio,
   type ImageGenerationRequest,
   type ImageGenerationResponse,
   type BrandResearchStreamEvent,
+  type MetaConnection,
 } from '@forma/contracts'
 import { upgradeWebSocket } from '@hono/node-server'
 import { Hono, type Context } from 'hono'
@@ -75,6 +79,16 @@ import {
   dataUrlFromStoredAsset,
   type LogoDescribeService,
 } from './logo-describe-service.js'
+import { buildMetaAuthorizeUrl } from './meta/authorize-url.js'
+import {
+  completeConnection,
+  createPendingConnection,
+  disconnectConnection,
+} from './meta/connection-service.js'
+import { MetaConnectRepository } from './meta/meta-connect-repository.js'
+import { MetaOAuthSessionStore } from './meta/oauth-session-store.js'
+import { consumeOAuthState, createOAuthState } from './meta/oauth-state.js'
+import { META_CONNECT_DEFAULT_SCOPES, assertReadOnlyScopes } from './meta/scopes.js'
 
 type Variables = {
   requestId: string
@@ -96,11 +110,39 @@ export type CreateAppOptions = {
   authService?: AuthService
   assetStore?: AssetStore
   repository?: DomainRepository
+  metaConnectRepository?: MetaConnectRepository
+  metaOAuthSessionStore?: MetaOAuthSessionStore
   allowedOrigins?: string[] | '*'
   production?: boolean
   generationRateLimit?: false | {
     maxRequests: number
     windowMs: number
+  }
+}
+
+const metaOAuthStartRequestSchema = z.object({
+  scopes: z.array(metaConnectScopeSchema).min(1).max(12).optional(),
+  redirectUri: z.string().trim().url().max(2_048).optional(),
+}).strict()
+
+const metaOAuthCompleteRequestSchema = z.object({
+  state: z.string().trim().min(16).max(128),
+  accessToken: z.string().trim().min(8).max(4_096),
+  assets: metaConnectedAssetsSchema,
+  scopes: z.array(metaConnectScopeSchema).min(1).max(12).optional(),
+}).strict()
+
+function serializeMetaConnection(connection: MetaConnection) {
+  return {
+    id: connection.id,
+    brandId: connection.brandId,
+    userId: connection.userId,
+    status: connection.status,
+    scopes: connection.scopes,
+    assets: connection.assets,
+    connectedAt: connection.connectedAt,
+    updatedAt: connection.updatedAt,
+    lastError: connection.lastError,
   }
 }
 
@@ -128,6 +170,21 @@ class ApiRouteError extends Error {
     this.retryable = options.retryable ?? false
     this.details = options.details
   }
+}
+
+function mapMetaDomainError(error: unknown): ApiRouteError | null {
+  if (!(error instanceof Error)) return null
+  const message = error.message
+  if (/proibidos|não suportados|Informe ao menos um escopo/i.test(message)) {
+    return new ApiRouteError(400, 'META_SCOPES_INVALID', message)
+  }
+  if (/OAuth state/i.test(message)) {
+    return new ApiRouteError(400, 'META_OAUTH_STATE_INVALID', message)
+  }
+  if (/access_token inválido|Selecione ao menos|Não é possível completar|Não é possível desconectar/i.test(message)) {
+    return new ApiRouteError(400, 'META_CONNECTION_INVALID', message)
+  }
+  return null
 }
 
 function createRequestId(candidate?: string) {
@@ -472,6 +529,9 @@ export function createApp(options: CreateAppOptions = {}) {
   const allowedOrigins = options.allowedOrigins ?? '*'
   const repository = options.repository ?? (options.database ? new DomainRepository(options.database) : undefined)
   const assetStore = options.assetStore ?? (options.database ? new TursoBlobAssetStore(options.database) : undefined)
+  const metaConnectRepository = options.metaConnectRepository
+    ?? (options.database ? new MetaConnectRepository(options.database) : undefined)
+  const metaOAuthSessionStore = options.metaOAuthSessionStore ?? new MetaOAuthSessionStore()
   const creativeService = options.imageService && repository && assetStore
     ? createCampaignCreativeService({
         imageService: options.imageService,
@@ -1143,6 +1203,173 @@ export function createApp(options: CreateAppOptions = {}) {
       )
     }
     return c.json({ research: updated.research })
+  })
+
+  app.post('/api/brands/:id/meta/oauth/start', async (c) => {
+    if (!repository || !metaConnectRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const body = await parseJson(c, metaOAuthStartRequestSchema)
+
+    let scopes = META_CONNECT_DEFAULT_SCOPES
+    try {
+      if (body.scopes) scopes = assertReadOnlyScopes(body.scopes)
+    } catch (error) {
+      const mapped = mapMetaDomainError(error)
+      if (mapped) throw mapped
+      throw error
+    }
+
+    const nowDate = new Date()
+    const now = nowDate.toISOString()
+    const pending = createPendingConnection({
+      id: randomUUID(),
+      brandId: brand.id,
+      userId,
+      scopes,
+      now,
+    })
+
+    let oauthState
+    try {
+      oauthState = await createOAuthState({
+        brandId: brand.id,
+        userId,
+        scopes,
+        now: nowDate,
+        store: metaOAuthSessionStore,
+      })
+    } catch (error) {
+      const mapped = mapMetaDomainError(error)
+      if (mapped) throw mapped
+      throw error
+    }
+
+    await metaConnectRepository.saveConnection(pending)
+    metaOAuthSessionStore.linkConnection(oauthState.state, pending.id)
+
+    const authorizationUrl = buildMetaAuthorizeUrl({
+      state: oauthState.state,
+      scopes,
+      redirectUri: body.redirectUri,
+    })
+
+    return c.json({
+      state: oauthState.state,
+      scopes,
+      authorizationUrl,
+      connection: serializeMetaConnection(pending),
+      expiresAt: oauthState.expiresAt,
+    }, 201)
+  })
+
+  app.post('/api/brands/:id/meta/oauth/complete', async (c) => {
+    if (!repository || !metaConnectRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const input = await parseJson(c, metaOAuthCompleteRequestSchema)
+    const nowDate = new Date()
+
+    let consumed
+    try {
+      consumed = await consumeOAuthState({
+        state: input.state,
+        now: nowDate,
+        store: metaOAuthSessionStore,
+      })
+    } catch (error) {
+      const mapped = mapMetaDomainError(error)
+      if (mapped) throw mapped
+      throw error
+    }
+
+    if (consumed.brandId !== brand.id || consumed.userId !== userId) {
+      throw new ApiRouteError(
+        400,
+        'META_OAUTH_STATE_INVALID',
+        'OAuth state não corresponde a esta marca.',
+      )
+    }
+
+    const connectionId = metaOAuthSessionStore.takeConnectionId(consumed.state)
+    const pending = connectionId
+      ? await metaConnectRepository.getConnection(connectionId)
+      : await metaConnectRepository.getConnectionForBrand(brand.id)
+    if (!pending || pending.brandId !== brand.id || pending.userId !== userId) {
+      throw new ApiRouteError(404, 'META_CONNECTION_NOT_FOUND', 'Conexão Meta pendente não encontrada.')
+    }
+
+    let connected
+    try {
+      connected = await completeConnection({
+        connection: pending,
+        assets: input.assets,
+        scopes: input.scopes ?? consumed.scopes,
+        now: nowDate.toISOString(),
+        tokenStore: metaConnectRepository,
+        accessToken: input.accessToken,
+      })
+    } catch (error) {
+      const mapped = mapMetaDomainError(error)
+      if (mapped) throw mapped
+      throw error
+    }
+
+    await metaConnectRepository.saveConnection(connected)
+    return c.json({ connection: serializeMetaConnection(connected) })
+  })
+
+  app.get('/api/brands/:id/meta/connection', async (c) => {
+    if (!repository || !metaConnectRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const connection = await metaConnectRepository.getConnectionForBrand(brand.id)
+    if (!connection) {
+      throw new ApiRouteError(404, 'META_CONNECTION_NOT_FOUND', 'Nenhuma conexão Meta para esta marca.')
+    }
+    return c.json({ connection: serializeMetaConnection(connection) })
+  })
+
+  app.delete('/api/brands/:id/meta/connection', async (c) => {
+    if (!repository || !metaConnectRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const connection = await metaConnectRepository.getConnectionForBrand(brand.id)
+    if (!connection) {
+      throw new ApiRouteError(404, 'META_CONNECTION_NOT_FOUND', 'Nenhuma conexão Meta para esta marca.')
+    }
+
+    let revoked
+    try {
+      revoked = await disconnectConnection({
+        connection,
+        now: new Date().toISOString(),
+        tokenStore: metaConnectRepository,
+      })
+    } catch (error) {
+      const mapped = mapMetaDomainError(error)
+      if (mapped) throw mapped
+      throw error
+    }
+
+    await metaConnectRepository.saveConnection(revoked)
+    return c.json({ connection: serializeMetaConnection(revoked) })
   })
 
   app.get('/api/brands/:id/assets', async (c) => {

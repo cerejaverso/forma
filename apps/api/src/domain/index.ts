@@ -41,6 +41,12 @@ export {
   createOAuthState,
 } from '../meta/oauth-state.js'
 
+export { MetaOAuthSessionStore } from '../meta/oauth-session-store.js'
+
+export { buildMetaAuthorizeUrl } from '../meta/authorize-url.js'
+
+export { MetaConnectRepository } from '../meta/meta-connect-repository.js'
+
 export {
   InMemoryMetaTokenStore,
   redactToken,
