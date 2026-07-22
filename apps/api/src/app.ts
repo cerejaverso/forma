@@ -21,6 +21,7 @@ import {
   adminSetRoleRequestSchema,
   metaConnectedAssetsSchema,
   metaConnectScopeSchema,
+  metaInsightSyncResultSchema,
   type BrandProfileDraft,
   type CampaignPlacementPreset,
   type CampaignResourceRole,
@@ -29,6 +30,7 @@ import {
   type ImageGenerationResponse,
   type BrandResearchStreamEvent,
   type MetaConnection,
+  type MetaInsightSyncResult,
 } from '@forma/contracts'
 import { upgradeWebSocket } from '@hono/node-server'
 import { Hono, type Context } from 'hono'
@@ -94,6 +96,11 @@ import {
   disconnectConnection,
 } from './meta/connection-service.js'
 import { MetaConnectRepository } from './meta/meta-connect-repository.js'
+import { MetaInsightsRepository } from './meta/meta-insights-repository.js'
+import {
+  syncOwnedInsights,
+  type InsightsClient,
+} from './meta/insights-sync.js'
 import { MetaOAuthSessionStore } from './meta/oauth-session-store.js'
 import { consumeOAuthState, createOAuthState } from './meta/oauth-state.js'
 import { META_CONNECT_DEFAULT_SCOPES, assertReadOnlyScopes } from './meta/scopes.js'
@@ -120,6 +127,9 @@ export type CreateAppOptions = {
   repository?: DomainRepository
   brandProfileRepository?: BrandProfileRepository
   metaConnectRepository?: MetaConnectRepository
+  metaInsightsRepository?: MetaInsightsRepository
+  /** Injectable Insights client — use FakeInsightsClient in tests; never hit real Meta network. */
+  insightsClient?: InsightsClient
   metaOAuthSessionStore?: MetaOAuthSessionStore
   allowedOrigins?: string[] | '*'
   production?: boolean
@@ -142,6 +152,21 @@ const metaOAuthCompleteRequestSchema = z.object({
   assets: metaConnectedAssetsSchema,
   scopes: z.array(metaConnectScopeSchema).min(1).max(12).optional(),
 }).strict()
+
+const metaInsightDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+
+const metaInsightsSyncRequestSchema = z.object({
+  dateStart: metaInsightDateSchema,
+  dateStop: metaInsightDateSchema,
+  level: z.enum(['account', 'campaign', 'adset', 'ad']).optional(),
+}).strict().refine(
+  (value) => value.dateStart <= value.dateStop,
+  { message: 'dateStart deve ser anterior ou igual a dateStop.', path: ['dateStart'] },
+)
+
+function serializeMetaInsightSyncResult(result: MetaInsightSyncResult) {
+  return metaInsightSyncResultSchema.parse(result)
+}
 
 function serializeMetaConnection(connection: MetaConnection) {
   return {
@@ -544,6 +569,9 @@ export function createApp(options: CreateAppOptions = {}) {
   const assetStore = options.assetStore ?? (options.database ? new TursoBlobAssetStore(options.database) : undefined)
   const metaConnectRepository = options.metaConnectRepository
     ?? (options.database ? new MetaConnectRepository(options.database) : undefined)
+  const metaInsightsRepository = options.metaInsightsRepository
+    ?? (options.database ? new MetaInsightsRepository(options.database) : undefined)
+  const insightsClient = options.insightsClient
   const metaOAuthSessionStore = options.metaOAuthSessionStore ?? new MetaOAuthSessionStore()
   const creativeService = options.imageService && repository && assetStore
     ? createCampaignCreativeService({
@@ -1486,6 +1514,124 @@ export function createApp(options: CreateAppOptions = {}) {
 
     await metaConnectRepository.saveConnection(revoked)
     return c.json({ connection: serializeMetaConnection(revoked) })
+  })
+
+  app.post('/api/brands/:id/meta/insights/sync', async (c) => {
+    if (!repository || !metaConnectRepository || !metaInsightsRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    if (!insightsClient) {
+      throw new ApiRouteError(
+        503,
+        'META_INSIGHTS_CLIENT_NOT_CONFIGURED',
+        'Cliente de Insights Meta não está configurado.',
+      )
+    }
+
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const body = await parseJson(c, metaInsightsSyncRequestSchema)
+
+    const connection = await metaConnectRepository.getConnectionForBrand(brand.id)
+    if (!connection || connection.brandId !== brand.id) {
+      throw new ApiRouteError(404, 'META_CONNECTION_NOT_FOUND', 'Nenhuma conexão Meta para esta marca.')
+    }
+    if (connection.userId !== userId) {
+      throw new ApiRouteError(403, 'FORBIDDEN', 'Conexão Meta não pertence a este usuário.')
+    }
+    if (connection.status !== 'connected') {
+      throw new ApiRouteError(
+        403,
+        'META_CONNECTION_NOT_READY',
+        'A conexão Meta precisa estar connected para sincronizar insights.',
+      )
+    }
+
+    const token = await metaConnectRepository.get(connection.id)
+    if (!token?.accessToken) {
+      throw new ApiRouteError(
+        403,
+        'META_TOKEN_MISSING',
+        'Token Meta ausente. Reconecte a conta.',
+      )
+    }
+
+    const syncedAt = new Date().toISOString()
+    const result = await syncOwnedInsights({
+      client: insightsClient,
+      connectionId: connection.id,
+      accessToken: token.accessToken,
+      dateStart: body.dateStart,
+      dateStop: body.dateStop,
+      level: body.level,
+      syncedAt,
+      idFactory: (index) => `ins_${randomUUID().replaceAll('-', '').slice(0, 24)}_${index}`,
+    })
+
+    // Defense-in-depth: never persist competitor / non-owned scopes.
+    const ownedRows = result.rows.filter((row) => row.accountScope === 'owned')
+    await metaInsightsRepository.replaceForDateRange(
+      connection.id,
+      body.dateStart,
+      body.dateStop,
+      ownedRows,
+    )
+
+    return c.json(serializeMetaInsightSyncResult({
+      ...result,
+      rows: ownedRows,
+    }))
+  })
+
+  app.get('/api/brands/:id/meta/insights', async (c) => {
+    if (!repository || !metaConnectRepository || !metaInsightsRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const connection = await metaConnectRepository.getConnectionForBrand(brand.id)
+    if (!connection || connection.brandId !== brand.id) {
+      throw new ApiRouteError(404, 'META_CONNECTION_NOT_FOUND', 'Nenhuma conexão Meta para esta marca.')
+    }
+    if (connection.userId !== userId) {
+      throw new ApiRouteError(403, 'FORBIDDEN', 'Conexão Meta não pertence a este usuário.')
+    }
+
+    const dateStartRaw = c.req.query('dateStart')
+    const dateStopRaw = c.req.query('dateStop')
+    let dateStart: string | undefined
+    let dateStop: string | undefined
+    if (dateStartRaw) {
+      const parsed = metaInsightDateSchema.safeParse(dateStartRaw)
+      if (!parsed.success) {
+        throw new ApiRouteError(400, 'VALIDATION_ERROR', 'dateStart inválido (use YYYY-MM-DD).')
+      }
+      dateStart = parsed.data
+    }
+    if (dateStopRaw) {
+      const parsed = metaInsightDateSchema.safeParse(dateStopRaw)
+      if (!parsed.success) {
+        throw new ApiRouteError(400, 'VALIDATION_ERROR', 'dateStop inválido (use YYYY-MM-DD).')
+      }
+      dateStop = parsed.data
+    }
+    if (dateStart && dateStop && dateStart > dateStop) {
+      throw new ApiRouteError(400, 'VALIDATION_ERROR', 'dateStart deve ser anterior ou igual a dateStop.')
+    }
+
+    const rows = await metaInsightsRepository.listByConnection(connection.id, {
+      dateStart,
+      dateStop,
+    })
+    return c.json({
+      connectionId: connection.id,
+      rows: rows.filter((row) => row.accountScope === 'owned'),
+    })
   })
 
   app.get('/api/brands/:id/assets', async (c) => {

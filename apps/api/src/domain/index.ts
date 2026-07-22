@@ -47,6 +47,9 @@ export { buildMetaAuthorizeUrl } from '../meta/authorize-url.js'
 
 export { MetaConnectRepository } from '../meta/meta-connect-repository.js'
 
+export { MetaInsightsRepository } from '../meta/meta-insights-repository.js'
+export type { ListInsightsFilters } from '../meta/meta-insights-repository.js'
+
 export {
   InMemoryMetaTokenStore,
   redactToken,
