@@ -1,3 +1,5 @@
+import type { BrandProfileDraft, MetaConnectedAssets, MetaConnectScope } from '@forma/contracts'
+import { marketingApi } from '../api'
 import type {
   BrandProfile,
   CompetitorAdSnapshot,
@@ -15,11 +17,31 @@ import {
   fixturePublicCompetitorAd,
 } from './fixtures'
 
-/** Client stub for identity UI — no real HTTP. */
+export type MetaOAuthStartResult = {
+  state: string
+  scopes: MetaConnectScope[]
+  authorizationUrl: string
+  connection: MetaConnection
+  expiresAt?: string
+}
+
+export type MetaOAuthCompleteInput = {
+  state: string
+  accessToken: string
+  assets: MetaConnectedAssets
+  scopes?: MetaConnectScope[]
+}
+
+/** Client for identity UI — HTTP (produção) ou in-memory (workbench/demo). */
 export type IdentityMarketingClient = {
+  readonly mode: 'http' | 'memory'
   getBrandProfile(brandId: string): Promise<BrandProfile | null>
   saveBrandProfile(profile: BrandProfile): Promise<BrandProfile>
+  validateBrandProfile(brandId: string): Promise<BrandProfile>
   getMetaConnection(brandId: string): Promise<MetaConnection | null>
+  startMetaOAuth(brandId: string, input?: { redirectUri?: string }): Promise<MetaOAuthStartResult>
+  completeMetaOAuth(brandId: string, input: MetaOAuthCompleteInput): Promise<MetaConnection>
+  disconnectMeta(brandId: string): Promise<MetaConnection>
   /** Mock-only: set connection status without OAuth. */
   setMetaConnection(connection: MetaConnection): Promise<MetaConnection>
   getOwnedInsights(brandId: string): Promise<MetaInsightSyncResult | null>
@@ -64,26 +86,176 @@ export function competitorSourceBadge(
   return dataSourceBadge(source === 'assisted_import' ? 'assisted_import' : 'ads_archive_api')
 }
 
+function toUpsertBody(profile: BrandProfile): Omit<BrandProfileDraft, 'brandId'> {
+  return {
+    synthesis: profile.synthesis,
+    business: profile.business,
+    positioning: profile.positioning,
+    voice: profile.voice,
+    preferredTerms: profile.preferredTerms,
+    forbiddenTerms: profile.forbiddenTerms,
+    repertoireNotes: profile.repertoireNotes,
+    exposureLimits: profile.exposureLimits,
+    evidenceSamples: profile.evidenceSamples,
+    soundsLike: profile.soundsLike,
+    doesNotSoundLike: profile.doesNotSoundLike,
+    instructionsForAgents: profile.instructionsForAgents,
+  }
+}
+
+const unsupported = (feature: string) =>
+  new Error(`${feature} só está disponível no client mock (workbench).`)
+
+/** Competitor intel local até existir API HTTP — não inventa ROAS. */
+const localCompetitorAds = new Map<string, CompetitorAdSnapshot[]>()
+
+/**
+ * Adapter HTTP contra APIs de Brand Profile + Meta Connect.
+ * Insights owned e competitor ads: local/null até PRs seguintes.
+ */
+export function createHttpIdentityClient(): IdentityMarketingClient {
+  return {
+    mode: 'http',
+    async getBrandProfile(brandId) {
+      return marketingApi.brandProfile(brandId)
+    },
+    async saveBrandProfile(profile) {
+      return marketingApi.upsertBrandProfile(profile.brandId, toUpsertBody(profile))
+    },
+    async validateBrandProfile(brandId) {
+      return marketingApi.validateBrandProfile(brandId)
+    },
+    async getMetaConnection(brandId) {
+      return marketingApi.metaConnection(brandId)
+    },
+    async startMetaOAuth(brandId, input = {}) {
+      return marketingApi.startMetaOAuth(brandId, input)
+    },
+    async completeMetaOAuth(brandId, input) {
+      return marketingApi.completeMetaOAuth(brandId, input)
+    },
+    async disconnectMeta(brandId) {
+      return marketingApi.disconnectMeta(brandId)
+    },
+    async setMetaConnection() {
+      throw unsupported('setMetaConnection')
+    },
+    async getOwnedInsights(brandId) {
+      const listed = await marketingApi.metaInsights(brandId)
+      if (!listed || listed.rows.length === 0) return null
+      return {
+        connectionId: listed.connectionId,
+        syncedAt: new Date().toISOString(),
+        rows: listed.rows,
+        warnings: [],
+      }
+    },
+    async setOwnedInsights() {
+      throw unsupported('setOwnedInsights')
+    },
+    async importAssistedAd(snapshot) {
+      assertNoCompetitorPerformanceClaims(snapshot)
+      const normalized: CompetitorAdSnapshot = {
+        ...snapshot,
+        source: 'assisted_import',
+        importedAt: snapshot.importedAt || new Date().toISOString(),
+      }
+      const list = localCompetitorAds.get(normalized.brandId) ?? []
+      list.push(normalized)
+      localCompetitorAds.set(normalized.brandId, list)
+      return normalized
+    },
+    async listCompetitorAds(brandId) {
+      return [...(localCompetitorAds.get(brandId) ?? [])]
+    },
+    async seedDemo() {
+      throw unsupported('seedDemo')
+    },
+  }
+}
+
 export function createInMemoryIdentityClient(): IdentityMarketingClient {
   const profiles = new Map<string, BrandProfile>()
   const connections = new Map<string, MetaConnection>()
   const insights = new Map<string, MetaInsightSyncResult>()
   const ads = new Map<string, CompetitorAdSnapshot[]>()
+  const oauthSessions = new Map<string, { brandId: string; connection: MetaConnection }>()
 
   return {
+    mode: 'memory',
     async getBrandProfile(brandId) {
       return profiles.get(brandId) ?? null
     },
     async saveBrandProfile(profile) {
       const stamped: BrandProfile = {
         ...profile,
+        status: profile.status === 'validated' ? 'validated' : 'provisional',
         updatedAt: new Date().toISOString(),
       }
       profiles.set(stamped.brandId, stamped)
       return stamped
     },
+    async validateBrandProfile(brandId) {
+      const current = profiles.get(brandId)
+      if (!current) throw new Error('Perfil de marca não encontrado.')
+      const validated: BrandProfile = {
+        ...current,
+        status: 'validated',
+        version: current.version + 1,
+        updatedAt: new Date().toISOString(),
+      }
+      profiles.set(brandId, validated)
+      return validated
+    },
     async getMetaConnection(brandId) {
       return connections.get(brandId) ?? null
+    },
+    async startMetaOAuth(brandId) {
+      const connection = {
+        ...fixtureMetaConnection(brandId),
+        status: 'pending' as const,
+        connectedAt: null,
+        updatedAt: new Date().toISOString(),
+      }
+      connections.set(brandId, connection)
+      const state = `mem_state_${brandId}_${Date.now()}`
+      oauthSessions.set(state, { brandId, connection })
+      return {
+        state,
+        scopes: connection.scopes,
+        authorizationUrl: `https://www.facebook.com/v21.0/dialog/oauth?state=${encodeURIComponent(state)}&placeholder=1`,
+        connection,
+      }
+    },
+    async completeMetaOAuth(brandId, input) {
+      const session = oauthSessions.get(input.state)
+      if (!session || session.brandId !== brandId) {
+        throw new Error('OAuth state inválido neste mock.')
+      }
+      oauthSessions.delete(input.state)
+      const connected: MetaConnection = {
+        ...session.connection,
+        status: 'connected',
+        assets: input.assets,
+        scopes: input.scopes ?? session.connection.scopes,
+        connectedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        lastError: null,
+      }
+      connections.set(brandId, connected)
+      return connected
+    },
+    async disconnectMeta(brandId) {
+      const current = connections.get(brandId)
+      if (!current) throw new Error('Nenhuma conexão Meta para esta marca.')
+      const revoked: MetaConnection = {
+        ...current,
+        status: 'revoked',
+        connectedAt: null,
+        updatedAt: new Date().toISOString(),
+      }
+      connections.set(brandId, revoked)
+      return revoked
     },
     async setMetaConnection(connection) {
       connections.set(connection.brandId, connection)
@@ -98,7 +270,6 @@ export function createInMemoryIdentityClient(): IdentityMarketingClient {
     },
     async importAssistedAd(snapshot) {
       assertNoCompetitorPerformanceClaims(snapshot)
-      // source = how we got the data; coverage = market policy (BR/UE) — do not conflate.
       const normalized: CompetitorAdSnapshot = {
         ...snapshot,
         source: 'assisted_import',

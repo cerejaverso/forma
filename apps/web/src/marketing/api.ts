@@ -1,4 +1,13 @@
-import type { CampaignCreateRequest } from '@forma/contracts'
+import type {
+  BrandProfile,
+  BrandProfileDraft,
+  CampaignCreateRequest,
+  MetaConnectedAssets,
+  MetaConnectScope,
+  MetaConnection,
+  MetaInsightRow,
+  MetaInsightSyncResult,
+} from '@forma/contracts'
 import type {
   ApiList,
   Asset,
@@ -385,6 +394,96 @@ export const marketingApi = {
       body: JSON.stringify({ role }),
     })
     return value.user
+  },
+
+  async brandProfile(brandId: string) {
+    const value = await request<{ profile: BrandProfile | null }>(`/api/brands/${brandId}/profile`)
+    return value.profile
+  },
+
+  async upsertBrandProfile(brandId: string, draft: Omit<BrandProfileDraft, 'brandId'>) {
+    const value = await request<{ profile: BrandProfile }>(`/api/brands/${brandId}/profile`, {
+      method: 'PUT',
+      body: JSON.stringify(draft),
+    })
+    return value.profile
+  },
+
+  async validateBrandProfile(brandId: string) {
+    const value = await request<{ profile: BrandProfile }>(`/api/brands/${brandId}/profile/validate`, {
+      method: 'POST',
+    })
+    return value.profile
+  },
+
+  async metaConnection(brandId: string) {
+    try {
+      const value = await request<{ connection: MetaConnection }>(`/api/brands/${brandId}/meta/connection`)
+      return value.connection
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null
+      throw error
+    }
+  },
+
+  async startMetaOAuth(brandId: string, input: { scopes?: MetaConnectScope[]; redirectUri?: string } = {}) {
+    return request<{
+      state: string
+      scopes: MetaConnectScope[]
+      authorizationUrl: string
+      connection: MetaConnection
+      expiresAt?: string
+    }>(`/api/brands/${brandId}/meta/oauth/start`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  },
+
+  async completeMetaOAuth(brandId: string, input: {
+    state: string
+    accessToken: string
+    assets: MetaConnectedAssets
+    scopes?: MetaConnectScope[]
+  }) {
+    const value = await request<{ connection: MetaConnection }>(`/api/brands/${brandId}/meta/oauth/complete`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return value.connection
+  },
+
+  async disconnectMeta(brandId: string) {
+    const value = await request<{ connection: MetaConnection }>(`/api/brands/${brandId}/meta/connection`, {
+      method: 'DELETE',
+    })
+    return value.connection
+  },
+
+  async metaInsights(brandId: string, query: { dateStart?: string; dateStop?: string } = {}) {
+    const params = new URLSearchParams()
+    if (query.dateStart) params.set('dateStart', query.dateStart)
+    if (query.dateStop) params.set('dateStop', query.dateStop)
+    const qs = params.toString()
+    try {
+      const value = await request<{ connectionId: string; rows: MetaInsightRow[] }>(
+        `/api/brands/${brandId}/meta/insights${qs ? `?${qs}` : ''}`,
+      )
+      return value
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null
+      throw error
+    }
+  },
+
+  async syncMetaInsights(
+    brandId: string,
+    input: { dateStart: string; dateStop: string; level?: 'account' | 'campaign' | 'adset' | 'ad' },
+  ) {
+    const value = await request<MetaInsightSyncResult>(`/api/brands/${brandId}/meta/insights/sync`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return value
   },
 }
 

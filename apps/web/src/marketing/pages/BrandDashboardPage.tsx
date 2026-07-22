@@ -1,9 +1,10 @@
-import { ArrowRight, CalendarDays, FileText, Megaphone, Pencil, Plus, Target } from 'lucide-react'
+import { ArrowRight, CalendarDays, FileText, Link2, Megaphone, Pencil, Plus, Target } from 'lucide-react'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { marketingApi, toMessage } from '../api'
 import { setActiveBrand } from '../activeBrand'
 import { researchStatusLabel } from '../brandHelpers'
 import { watchBrandResearch } from '../brandResearchMonitor'
+import { identityCopy } from '../identity/copy'
 import { Link } from '../routes'
 import type { Brand, Campaign } from '../types'
 import { EmptyState, InlineError, PageHeader, Skeleton, type Notify } from '../ui'
@@ -135,6 +136,27 @@ export function BrandDashboardPage({ brandId, notify: _notify }: { brandId: stri
             </em>
           </span>
           <ArrowRight aria-hidden="true" />
+        </Link>
+      </section>
+
+      <section className="mk-brand-dashboard__campaigns mk-reveal" aria-label={identityCopy.hub.title}>
+        <div className="mk-section-heading">
+          <div>
+            <p className="mk-eyebrow">{identityCopy.hub.eyebrow}</p>
+            <h2>{identityCopy.hub.title}</h2>
+          </div>
+          <Link href={`/app/brands/${brand.id}/edit#conexoes`}>
+            {identityCopy.hub.cta} <ArrowRight />
+          </Link>
+        </div>
+        <Link href={`/app/brands/${brand.id}/edit#conexoes`} className="mk-campaign-row">
+          <span className="mk-campaign-row__number" aria-hidden="true"><Link2 size={18} /></span>
+          <span className="mk-campaign-row__main">
+            <strong>{identityCopy.hub.title}</strong>
+            <small>{identityCopy.hub.lede}</small>
+          </span>
+          <span className="mk-status">{identityCopy.hub.metaDisconnected}</span>
+          <ArrowRight />
         </Link>
       </section>
 
