@@ -87,6 +87,8 @@ por um limiter distribuído.
 - `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
 - `GET|POST /api/brands`, `GET|PATCH /api/brands/:id`
 - `GET|POST /api/brands/:id/research`
+- `POST /api/brands/:id/meta/oauth/start`, `POST /api/brands/:id/meta/oauth/complete`
+- `GET|DELETE /api/brands/:id/meta/connection`
 - `GET|POST /api/brands/:id/assets`, `GET /api/assets/:id/content`, `DELETE /api/assets/:id`
 - `GET|POST /api/campaigns`, `GET /api/campaigns/:id`
 - `POST /api/campaigns/:id/assets`, `POST /api/campaigns/:id/generate`
