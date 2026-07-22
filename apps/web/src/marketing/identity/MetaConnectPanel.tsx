@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import type { MetaConnection, MetaInsightSyncResult } from './types'
 import type { IdentityMarketingClient } from './identityApi'
 import { identityCopy } from './copy'
@@ -13,23 +13,24 @@ type Props = {
   initialInsights?: MetaInsightSyncResult | null
 }
 
-function statusLabel(status: MetaConnection['status'] | undefined, copy: typeof identityCopy.metaConnect) {
+function statusLabel(status: MetaConnection['status'] | undefined, copy: typeof identityCopy.metaConnect, isMock: boolean) {
   switch (status) {
     case 'connected':
-      return copy.connected
+      return isMock ? copy.connectedMock : copy.connected
     case 'needs_reauth':
       return copy.reauth
     case 'revoked':
       return copy.revoked
     case 'pending':
+      return copy.pending
     default:
-      return copy.disconnected
+      return isMock ? copy.disconnectedMock : copy.disconnected
   }
 }
 
 /**
- * Stub de UI — Meta Connect + insights da conta própria.
- * Badges owned ≠ transparência pública.
+ * Meta Connect + insights da conta própria.
+ * Badges owned ≠ transparência pública. OAuth read-only via API.
  */
 export function MetaConnectPanel({
   brandId,
@@ -41,10 +42,41 @@ export function MetaConnectPanel({
   const [connection, setConnection] = useState<MetaConnection | null>(initialConnection)
   const [insights, setInsights] = useState<MetaInsightSyncResult | null>(initialInsights)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [oauthState, setOauthState] = useState('')
+  const [accessToken, setAccessToken] = useState('')
+  const [pageId, setPageId] = useState('')
+  const [pageName, setPageName] = useState('')
   const copy = identityCopy.metaConnect
+  const isMock = client.mode === 'memory'
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      setBusy(true)
+      setError(null)
+      try {
+        const [nextConn, nextInsights] = await Promise.all([
+          client.getMetaConnection(brandId),
+          client.getOwnedInsights(brandId),
+        ])
+        if (cancelled) return
+        setConnection(nextConn)
+        setInsights(nextInsights)
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Falha ao carregar Meta Connect.')
+      } finally {
+        if (!cancelled) setBusy(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [brandId, client])
 
   async function refresh() {
     setBusy(true)
+    setError(null)
     try {
       const [nextConn, nextInsights] = await Promise.all([
         client.getMetaConnection(brandId),
@@ -52,38 +84,88 @@ export function MetaConnectPanel({
       ])
       setConnection(nextConn)
       setInsights(nextInsights)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao atualizar status.')
     } finally {
       setBusy(false)
     }
   }
 
-  async function simulateConnect() {
+  async function connect() {
     setBusy(true)
+    setError(null)
     try {
-      const next = await client.setMetaConnection(fixtureMetaConnection(brandId, userId))
-      const owned = await client.setOwnedInsights(fixtureOwnedInsights(brandId), brandId)
+      if (isMock) {
+        const next = await client.setMetaConnection(fixtureMetaConnection(brandId, userId))
+        const owned = await client.setOwnedInsights(fixtureOwnedInsights(brandId), brandId)
+        setConnection(next)
+        setInsights(owned)
+        return
+      }
+      const started = await client.startMetaOAuth(brandId)
+      setConnection(started.connection)
+      setOauthState(started.state)
+      window.open(started.authorizationUrl, '_blank', 'noopener,noreferrer')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao iniciar OAuth Meta.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function disconnect() {
+    setBusy(true)
+    setError(null)
+    try {
+      const next = await client.disconnectMeta(brandId)
       setConnection(next)
-      setInsights(owned)
+      setInsights(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao desconectar Meta.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function onSandboxComplete(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      const next = await client.completeMetaOAuth(brandId, {
+        state: oauthState.trim(),
+        accessToken: accessToken.trim(),
+        assets: {
+          pageId: pageId.trim() || 'page_sandbox',
+          pageName: pageName.trim() || undefined,
+          adAccountIds: [],
+        },
+      })
+      setConnection(next)
+      setAccessToken('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao concluir OAuth.')
     } finally {
       setBusy(false)
     }
   }
 
   const row = insights?.rows[0]
+  const canDisconnect = connection?.status === 'connected' || connection?.status === 'pending' || connection?.status === 'needs_reauth'
 
   return (
-    <section className="mk-panel mk-reveal" aria-labelledby="spike-meta-connect-title">
+    <section className="mk-panel mk-reveal" aria-labelledby="identity-meta-connect-title">
       <header className="mk-page-header">
         <div>
-          <p className="mk-eyebrow">Spike · Meta</p>
-          <h2 id="spike-meta-connect-title">{copy.title}</h2>
+          <p className="mk-eyebrow">{isMock ? 'Workbench · Meta' : 'Identity · Meta'}</p>
+          <h2 id="identity-meta-connect-title">{copy.title}</h2>
           <p className="mk-page-lede">{copy.lede}</p>
         </div>
         <DataSourceBadge kind="owned_insights" />
       </header>
 
-      <p className="mk-muted">{statusLabel(connection?.status, copy)}</p>
-      <p className="mk-muted">{copy.noOAuth}</p>
+      <p className="mk-muted">{statusLabel(connection?.status, copy, isMock)}</p>
+      <p className="mk-muted">{isMock ? copy.oauthHintMock : copy.oauthHint}</p>
 
       {connection?.status === 'connected' && connection.assets.pageName ? (
         <p>
@@ -93,13 +175,62 @@ export function MetaConnectPanel({
       ) : null}
 
       <div className="mk-page-actions">
-        <button type="button" className="mk-button mk-button--secondary" onClick={refresh} disabled={busy}>
+        <button type="button" className="mk-button mk-button--secondary" onClick={() => void refresh()} disabled={busy}>
           Atualizar status
         </button>
-        <button type="button" className="mk-button mk-button--primary" onClick={simulateConnect} disabled={busy}>
-          {copy.connectCta}
+        <button type="button" className="mk-button mk-button--primary" onClick={() => void connect()} disabled={busy}>
+          {isMock ? copy.connectCtaMock : copy.connectCta}
         </button>
+        {canDisconnect && !isMock ? (
+          <button type="button" className="mk-button mk-button--quiet" onClick={() => void disconnect()} disabled={busy}>
+            {copy.disconnectCta}
+          </button>
+        ) : null}
       </div>
+
+      {!isMock ? (
+        <details className="mk-advanced-fields mk-brand-disclosure" style={{ marginTop: '1.25rem' }}>
+          <summary>
+            <span>
+              <strong>Sandbox · oauth/complete</strong>
+              <small>{copy.sandboxCompleteHint}</small>
+            </span>
+          </summary>
+          <form className="mk-stack mk-brand-disclosure__content" onSubmit={onSandboxComplete}>
+            <label className="mk-field">
+              <span className="mk-field__label">State</span>
+              <input className="mk-input" value={oauthState} onChange={(e) => setOauthState(e.target.value)} required />
+            </label>
+            <label className="mk-field">
+              <span className="mk-field__label">Access token (teste)</span>
+              <input
+                className="mk-input"
+                type="password"
+                value={accessToken}
+                onChange={(e) => setAccessToken(e.target.value)}
+                required
+                minLength={8}
+                autoComplete="off"
+              />
+            </label>
+            <div className="mk-form-grid mk-form-grid--2">
+              <label className="mk-field">
+                <span className="mk-field__label">Page ID</span>
+                <input className="mk-input" value={pageId} onChange={(e) => setPageId(e.target.value)} placeholder="page_1" />
+              </label>
+              <label className="mk-field">
+                <span className="mk-field__label">Nome da página</span>
+                <input className="mk-input" value={pageName} onChange={(e) => setPageName(e.target.value)} />
+              </label>
+            </div>
+            <button type="submit" className="mk-button mk-button--secondary" disabled={busy}>
+              {copy.completeCta}
+            </button>
+          </form>
+        </details>
+      ) : null}
+
+      {error ? <p role="alert" className="mk-field__error">{error}</p> : null}
 
       <div className="mk-stack" style={{ marginTop: '1.5rem' }}>
         <h3>{copy.insightsEyebrow}</h3>
@@ -112,7 +243,7 @@ export function MetaConnectPanel({
             <li>Compras: {row.purchases ?? '—'}</li>
           </ul>
         ) : (
-          <p className="mk-muted">{copy.insightsEmpty}</p>
+          <p className="mk-muted">{isMock ? copy.insightsEmptyMock : copy.insightsEmpty}</p>
         )}
       </div>
     </section>

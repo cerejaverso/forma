@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import type { CompetitorAdSnapshot } from './types'
 import type { IdentityMarketingClient } from './identityApi'
 import { competitorSourceBadge } from './identityApi'
@@ -12,8 +12,8 @@ type Props = {
 }
 
 /**
- * Stub de UI — Competitor Intel.
- * Transparência pública ≠ métricas da conta; sem ROAS de concorrente.
+ * Competitor Intel — transparência pública ≠ métricas da conta; sem ROAS de concorrente.
+ * Em produção HTTP a lista ainda é local até existir API.
  */
 export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props) {
   const [ads, setAds] = useState<CompetitorAdSnapshot[]>(initialAds)
@@ -23,6 +23,23 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const copy = identityCopy.competitorIntel
+  const isMock = client.mode === 'memory'
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      setBusy(true)
+      try {
+        const next = await client.listCompetitorAds(brandId)
+        if (!cancelled) setAds(next)
+      } finally {
+        if (!cancelled) setBusy(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [brandId, client])
 
   async function refresh() {
     setBusy(true)
@@ -65,11 +82,11 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
   }
 
   return (
-    <section className="mk-panel mk-reveal" aria-labelledby="spike-competitor-intel-title">
+    <section className="mk-panel mk-reveal" aria-labelledby="identity-competitor-intel-title">
       <header className="mk-page-header">
         <div>
-          <p className="mk-eyebrow">Spike · Intel</p>
-          <h2 id="spike-competitor-intel-title">{copy.title}</h2>
+          <p className="mk-eyebrow">{isMock ? 'Workbench · Intel' : 'Identity · Intel'}</p>
+          <h2 id="identity-competitor-intel-title">{copy.title}</h2>
           <p className="mk-page-lede">{copy.lede}</p>
         </div>
       </header>
@@ -77,6 +94,7 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
       <p className="mk-muted">{copy.coverageBr}</p>
       <p className="mk-muted">{copy.neverRoas}</p>
       <p className="mk-muted">{copy.scaleProxyNote}</p>
+      {!isMock ? <p className="mk-muted">{copy.localOnly}</p> : null}
 
       <form className="mk-stack" onSubmit={onImport}>
         <p className="mk-eyebrow">{copy.importHint}</p>
@@ -110,11 +128,11 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
           />
         </label>
         <div className="mk-page-actions">
-          <button type="button" className="mk-button mk-button--secondary" onClick={refresh} disabled={busy}>
-            Listar (mock)
+          <button type="button" className="mk-button mk-button--secondary" onClick={() => void refresh()} disabled={busy}>
+            Listar
           </button>
           <button type="submit" className="mk-button mk-button--primary" disabled={busy}>
-            {copy.importCta}
+            {isMock ? copy.importCtaMock : copy.importCta}
           </button>
         </div>
       </form>
@@ -122,7 +140,7 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
       {error ? <p role="alert" className="mk-field__error">{error}</p> : null}
 
       {ads.length === 0 ? (
-        <p className="mk-muted">{copy.empty}</p>
+        <p className="mk-muted">{isMock ? copy.emptyMock : copy.empty}</p>
       ) : (
         <ul className="mk-stack" style={{ listStyle: 'none', padding: 0, marginTop: '1.5rem' }}>
           {ads.map((ad) => {

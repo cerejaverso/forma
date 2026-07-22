@@ -28,21 +28,26 @@ export {
   fixtureAssistedCompetitorAd,
 } from './fixtures'
 export {
+  createHttpIdentityClient,
   createInMemoryIdentityClient,
   dataSourceBadge,
   competitorSourceBadge,
   type IdentityMarketingClient,
+  type MetaOAuthCompleteInput,
+  type MetaOAuthStartResult,
 } from './identityApi'
 export { DataSourceBadge } from './DataSourceBadge'
 export { BrandProfilePanel } from './BrandProfilePanel'
 export { MetaConnectPanel } from './MetaConnectPanel'
 export { CompetitorIntelPanel } from './CompetitorIntelPanel'
+export { BrandIdentitySection } from './BrandIdentitySection'
 export { IdentityWorkbench } from './IdentityWorkbench'
 
-/** Módulos de UI de identidade — ainda não ligados em App.tsx. */
+/** Módulos de UI de identidade — Settings/Hub usam BrandIdentitySection. */
 export const IDENTITY_UI_MODULES = [
   { id: 'brand-profile', module: 'BrandProfilePanel', wave: 1 },
   { id: 'meta-connect', module: 'MetaConnectPanel', wave: 'meta' },
   { id: 'competitor-intel', module: 'CompetitorIntelPanel', wave: 'intel' },
+  { id: 'section', module: 'BrandIdentitySection', wave: 'production' },
   { id: 'workbench', module: 'IdentityWorkbench', wave: 'all' },
 ] as const

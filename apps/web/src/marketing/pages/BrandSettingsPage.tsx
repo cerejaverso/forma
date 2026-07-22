@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   Globe2,
+  Link2,
   MessageSquareText,
   Palette,
   Plus,
@@ -19,12 +20,14 @@ import { prepareAsset } from '../files'
 import { Link, navigate } from '../routes'
 import { CHANNELS, type Asset, type BrandInput, type BrandResearchSnapshot } from '../types'
 import { Button, ChannelPicker, Field, InlineError, Input, PageHeader, Skeleton, Textarea, type Notify } from '../ui'
+import { BrandIdentitySection } from '../identity'
 
 const tabs = [
   { id: 'essencial', label: 'Essencial', description: 'Fundação e presença', icon: Shapes },
   { id: 'publico', label: 'Público & voz', description: 'Pessoas e linguagem', icon: MessageSquareText },
   { id: 'identidade', label: 'Identidade', description: 'Cores e assinaturas', icon: Palette },
   { id: 'canais', label: 'Canais', description: 'Operação e limites', icon: Radio },
+  { id: 'conexoes', label: 'Meta & perfil', description: 'Identity e Meta Connect', icon: Link2 },
 ] as const
 
 type TabId = (typeof tabs)[number]['id']
@@ -87,8 +90,14 @@ async function fetchSavedLogos(brandId: string) {
   return assets.filter((asset) => asset.kind === 'logo' || asset.kind === 'logo-variation')
 }
 
+function tabFromHash(): TabId {
+  const hash = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : ''
+  if (hash === 'conexoes' || hash === 'meta' || hash === 'identity') return 'conexoes'
+  return 'essencial'
+}
+
 export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify: Notify }) {
-  const [tab, setTab] = useState<TabId>('essencial')
+  const [tab, setTab] = useState<TabId>(tabFromHash)
   const [form, setForm] = useState<BrandInput>(emptyBrand)
   const [preferredTerms, setPreferredTerms] = useState('')
   const [forbiddenTerms, setForbiddenTerms] = useState('')
@@ -257,8 +266,10 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
 
   const activeTab = tabs.find((item) => item.id === tab) ?? tabs[0]
 
+  const identityTab = tab === 'conexoes'
+
   return (
-    <form className="mk-page mk-brand-settings" onSubmit={(event) => void submit(event)} noValidate>
+    <div className="mk-page mk-brand-settings">
       <PageHeader
         eyebrow="Detalhes da marca"
         title={form.name || 'Editar marca'}
@@ -279,7 +290,15 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
                 key={item.id}
                 type="button"
                 className={item.id === tab ? 'is-current' : undefined}
-                onClick={() => { setError(''); setTab(item.id) }}
+                onClick={() => {
+                  setError('')
+                  setTab(item.id)
+                  if (item.id === 'conexoes') {
+                    window.history.replaceState(null, '', `#conexoes`)
+                  } else if (window.location.hash) {
+                    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+                  }
+                }}
                 aria-current={item.id === tab ? 'page' : undefined}
               >
                 <Icon aria-hidden="true" />
@@ -300,8 +319,14 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
         </nav>
 
         <div className="mk-brand-settings__main">
-          {error ? <InlineError message={error} /> : null}
+          {error && !identityTab ? <InlineError message={error} /> : null}
 
+          {identityTab ? (
+            <section className="mk-brand-settings__panel mk-reveal" aria-label="Meta e perfil de marca">
+              <BrandIdentitySection brandId={brandId} />
+            </section>
+          ) : (
+          <form onSubmit={(event) => void submit(event)} noValidate>
           <section className="mk-brand-settings__panel mk-reveal" aria-labelledby="brand-settings-title">
             <header className="mk-brand-settings__panel-heading">
               <p className="mk-eyebrow">{activeTab.label}</p>
@@ -417,8 +442,10 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
               <Save aria-hidden="true" /><span>Salvar alterações</span>
             </Button>
           </footer>
+          </form>
+          )}
         </div>
       </div>
-    </form>
+    </div>
   )
 }

@@ -1,8 +1,20 @@
 # Identity UI (marca · Meta · intel)
 
-Stubs de UI/client para Perfil de Marca, Meta Connect e Competitor Intel.
+Painéis de Perfil de Marca, Meta Connect e Competitor Intel.
 
-Não há rota de produção ligada. Monte `IdentityWorkbench` só em playground/dev quando for validar UX.
+## Wired vs mock
+
+| Peça | Produção (Settings / Hub) | Workbench demo |
+| --- | --- | --- |
+| `createHttpIdentityClient` | ✅ cookies + CSRF via `marketingApi` | — |
+| `createInMemoryIdentityClient` | — | ✅ seed local |
+| Brand Profile GET/PUT + validate | ✅ `/api/brands/:id/profile` | memória |
+| Meta Connect GET/DELETE + oauth start/complete | ✅ `/api/brands/:id/meta/*` | memória / simular |
+| Owned Insights list | ✅ GET `/api/brands/:id/meta/insights` | fixture no seed |
+| Owned Insights sync trigger | API pronta; UI ainda não dispara POST sync | fixture no seed |
+| Competitor Intel API | ❌ lista **local no browser** | memória + seed |
+| `IdentityWorkbench` | ❌ não é rota pública | playground/dev |
+| `BrandIdentitySection` | ✅ aba **Meta & perfil** em `BrandSettingsPage` + card no hub | — |
 
 ## Arquivos
 
@@ -11,13 +23,25 @@ Não há rota de produção ligada. Monte `IdentityWorkbench` só em playground/
 | `types.ts` | Reexports `@forma/contracts` + badges |
 | `copy.ts` | Copy honesta BR |
 | `fixtures.ts` | Seed demo |
-| `identityApi.ts` | Client mock in-memory |
+| `identityApi.ts` | `IdentityMarketingClient` — HTTP + in-memory |
 | `DataSourceBadge.tsx` | Badge owned / público / assistido |
 | `BrandProfilePanel.tsx` | Wave 1 |
 | `MetaConnectPanel.tsx` | Meta Connect + insights owned |
 | `CompetitorIntelPanel.tsx` | Transparência + importação assistida |
+| `BrandIdentitySection.tsx` | Shell de produção (HTTP) |
 | `IdentityWorkbench.tsx` | Shell opcional (seed + três módulos) |
 | `index.ts` | Barrel + `IDENTITY_UI_MODULES` |
+
+## Onde montar
+
+- **Settings:** aba `Meta & perfil` em `/app/brands/:id/edit`
+- **Hub:** card em `BrandDashboardPage` → link para a aba
+- **Demo:** `IdentityWorkbench` + `createInMemoryIdentityClient` (não registrar em `App.tsx`)
+
+```ts
+import { createHttpIdentityClient, BrandIdentitySection } from './marketing/identity'
+import { createInMemoryIdentityClient, IdentityWorkbench } from './marketing/identity'
+```
 
 ## Checklist manual
 
@@ -25,8 +49,7 @@ Não há rota de produção ligada. Monte `IdentityWorkbench` só em playground/
 2. Público → Transparência pública; assistido → Importação assistida
 3. `importAssistedAd` força `source: assisted_import`
 4. Texto com “ROAS” de concorrente é rejeitado
-5. Workbench **não** registrado em `App.tsx` (esperado até o PR de UI)
-
-```ts
-import { createInMemoryIdentityClient, IdentityWorkbench } from './marketing/identity'
-```
+5. Workbench **não** registrado em `App.tsx` (esperado)
+6. Settings: salvar perfil chama PUT; validar chama POST `/validate`
+7. Meta: “Conectar” chama oauth/start; sandbox complete só em disclosure
+8. Não inventar ROAS de concorrente na UI

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import type { BrandProfile } from './types'
 import type { IdentityMarketingClient } from './identityApi'
 import { identityCopy } from './copy'
@@ -10,25 +10,82 @@ type Props = {
   initial?: BrandProfile | null
 }
 
+function provisionalBase(brandId: string, synthesis: string): BrandProfile {
+  const now = new Date().toISOString()
+  return {
+    id: `bp_pending_${brandId}`,
+    brandId,
+    version: 1,
+    status: 'provisional',
+    synthesis: synthesis.trim() || 'Descreva a marca em uma síntese clara.',
+    business: {
+      offer: 'Oferta principal a detalhar',
+      audience: 'Público prioritário a detalhar',
+      stage: 'validação',
+    },
+    voice: {
+      formality: 'próxima',
+      rhythm: 'frases médias',
+      contextLevel: 'assume contexto geral do mercado',
+      vocabulary: [],
+      colloquialisms: [],
+    },
+    preferredTerms: [],
+    forbiddenTerms: [],
+    exposureLimits: [],
+    evidenceSamples: [],
+    soundsLike: [],
+    doesNotSoundLike: [],
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
 /**
- * Stub de UI — Perfil de marca (Wave 1).
- * Persistência só no mock in-memory; sem rota de produção.
+ * Perfil de marca (Wave 1) — HTTP via createHttpIdentityClient ou mock in-memory.
  */
 export function BrandProfilePanel({ brandId, client, initial = null }: Props) {
   const [profile, setProfile] = useState<BrandProfile | null>(initial)
   const [synthesis, setSynthesis] = useState(initial?.synthesis ?? '')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const copy = identityCopy.brandProfile
+  const isMock = client.mode === 'memory'
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      setBusy(true)
+      setError(null)
+      try {
+        const next = await client.getBrandProfile(brandId)
+        if (cancelled) return
+        setProfile(next)
+        setSynthesis(next?.synthesis ?? '')
+        if (!next) setMessage(isMock ? copy.emptyMock : copy.empty)
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Falha ao carregar perfil.')
+      } finally {
+        if (!cancelled) setBusy(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [brandId, client, copy.empty, copy.emptyMock, isMock])
 
   async function load() {
     setBusy(true)
     setMessage(null)
+    setError(null)
     try {
       const next = await client.getBrandProfile(brandId)
       setProfile(next)
       setSynthesis(next?.synthesis ?? '')
-      if (!next) setMessage(copy.empty)
+      if (!next) setMessage(isMock ? copy.emptyMock : copy.empty)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao carregar perfil.')
     } finally {
       setBusy(false)
     }
@@ -38,28 +95,51 @@ export function BrandProfilePanel({ brandId, client, initial = null }: Props) {
     event.preventDefault()
     setBusy(true)
     setMessage(null)
+    setError(null)
     try {
-      const base = profile ?? fixtureBrandProfile(brandId)
+      const base = profile ?? (isMock ? fixtureBrandProfile(brandId) : provisionalBase(brandId, synthesis))
       const saved = await client.saveBrandProfile({
         ...base,
         brandId,
         synthesis: synthesis.trim() || base.synthesis,
-        status: 'validated',
+        status: 'provisional',
         updatedAt: new Date().toISOString(),
       })
       setProfile(saved)
-      setMessage(`Perfil ${saved.status === 'validated' ? 'validado' : 'salvo'} (v${saved.version}).`)
+      setMessage(`Perfil salvo (v${saved.version}) — ${saved.status === 'validated' ? 'validado' : 'rascunho'}.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao salvar perfil.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function onValidate() {
+    setBusy(true)
+    setMessage(null)
+    setError(null)
+    try {
+      if (!profile) {
+        setError('Salve o perfil antes de validar.')
+        return
+      }
+      const saved = await client.validateBrandProfile(brandId)
+      setProfile(saved)
+      setSynthesis(saved.synthesis)
+      setMessage(`Perfil validado (v${saved.version}).`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Validação rejeitada — complete evidências e exemplos de voz.')
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <section className="mk-panel mk-reveal" aria-labelledby="spike-brand-profile-title">
+    <section className="mk-panel mk-reveal" aria-labelledby="identity-brand-profile-title">
       <header className="mk-page-header">
         <div>
-          <p className="mk-eyebrow">Spike · Wave 1</p>
-          <h2 id="spike-brand-profile-title">{copy.title}</h2>
+          <p className="mk-eyebrow">{isMock ? 'Workbench · Wave 1' : 'Identity · Wave 1'}</p>
+          <h2 id="identity-brand-profile-title">{copy.title}</h2>
           <p className="mk-page-lede">{copy.lede}</p>
         </div>
       </header>
@@ -67,9 +147,10 @@ export function BrandProfilePanel({ brandId, client, initial = null }: Props) {
       {profile ? (
         <p className="mk-muted">
           {profile.status === 'validated' ? copy.statusValidated : copy.statusProvisional}
+          {profile.version ? ` · v${profile.version}` : null}
         </p>
       ) : (
-        <p className="mk-muted">{copy.empty}</p>
+        <p className="mk-muted">{isMock ? copy.emptyMock : copy.empty}</p>
       )}
 
       <form className="mk-stack" onSubmit={onSave}>
@@ -84,15 +165,19 @@ export function BrandProfilePanel({ brandId, client, initial = null }: Props) {
           />
         </label>
         <div className="mk-page-actions">
-          <button type="button" className="mk-button mk-button--secondary" onClick={load} disabled={busy}>
-            Carregar (mock)
+          <button type="button" className="mk-button mk-button--secondary" onClick={() => void load()} disabled={busy}>
+            {copy.loadCta}
           </button>
           <button type="submit" className="mk-button mk-button--primary" disabled={busy}>
-            {copy.saveCta}
+            {isMock ? copy.saveCtaMock : copy.saveCta}
+          </button>
+          <button type="button" className="mk-button mk-button--secondary" onClick={() => void onValidate()} disabled={busy || !profile}>
+            {copy.validateCta}
           </button>
         </div>
       </form>
 
+      {error ? <p role="alert" className="mk-field__error">{error}</p> : null}
       {message ? <p role="status">{message}</p> : null}
     </section>
   )
