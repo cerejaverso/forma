@@ -30,6 +30,17 @@ Sem rota de produção ligada. Workbench: `IdentityWorkbench`.
 
 `packages/contracts/src/{brand-profile,content-studio,meta-connect}.ts`
 
+## Persistence
+
+DDL LibSQL/SQLite em `apps/api/src/database.ts`. A partir da **migration 8**:
+
+- `brand_profiles` — perfil serializado (`BrandProfile`) por marca
+- `meta_connections` + `meta_tokens` — OAuth read-only e tokens
+- `competitor_ads` — snapshots (`CompetitorAdSnapshot`)
+- `meta_insight_rows` — insights owned (`MetaInsightRow`)
+
+Detalhe de colunas/índices: `docs/product/DDL.md`.
+
 ## Docs históricas
 
 `docs/product/SPIKE.md` e `docs/product/agents/*` descrevem o processo multi-agente; paths antigos `spike/` foram substituídos por este mapa.
