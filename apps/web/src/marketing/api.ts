@@ -591,6 +591,21 @@ export const marketingApi = {
     })
   },
 
+  async searchAdsLibrary(brandId: string, input: {
+    pageIds: string[]
+    countries: string[]
+    competitorName: string
+  }) {
+    const value = await request<{ ads: CompetitorAdSnapshot[]; imported: number }>(
+      `/api/brands/${brandId}/meta/competitor-ads/ads-library/search`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    )
+    return value
+  },
+
   async listPersonas(brandId: string) {
     const value = await request<{ personas: PersonaMap[] }>(`/api/brands/${brandId}/personas`)
     return value.personas

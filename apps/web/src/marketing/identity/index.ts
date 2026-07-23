@@ -36,7 +36,7 @@ export {
   type MetaOAuthCompleteInput,
   type MetaOAuthStartResult,
 } from './identityApi'
-export { DataSourceBadge } from './DataSourceBadge'
+export { CoverageBadge, DataSourceBadge } from './DataSourceBadge'
 export { BrandProfilePanel } from './BrandProfilePanel'
 export { MetaConnectPanel } from './MetaConnectPanel'
 export { CompetitorIntelPanel } from './CompetitorIntelPanel'

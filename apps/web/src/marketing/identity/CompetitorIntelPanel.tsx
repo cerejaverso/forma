@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { CompetitorAdSnapshot } from './types'
 import type { IdentityMarketingClient } from './identityApi'
-import { competitorSourceBadge } from './identityApi'
+import { competitorCoverageBadge, competitorSourceBadge } from './identityApi'
 import { identityCopy } from './copy'
-import { DataSourceBadge } from './DataSourceBadge'
+import { CoverageBadge, DataSourceBadge } from './DataSourceBadge'
 
 type Props = {
   brandId: string
@@ -11,17 +11,26 @@ type Props = {
   initialAds?: CompetitorAdSnapshot[]
 }
 
+function splitCsv(value: string): string[] {
+  return [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))]
+}
+
 /**
  * Competitor Intel — transparência pública ≠ métricas da conta; sem ROAS de concorrente.
- * Produção HTTP: GET/POST/DELETE `/api/brands/:id/meta/competitor-ads`.
+ * Produção HTTP: list/import + Ad Library search; badges de source e coverage.
  */
 export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props) {
   const [ads, setAds] = useState<CompetitorAdSnapshot[]>(initialAds)
   const [competitorName, setCompetitorName] = useState('')
   const [snapshotUrl, setSnapshotUrl] = useState('')
   const [body, setBody] = useState('')
+  const [pageIds, setPageIds] = useState('')
+  const [countries, setCountries] = useState('BR')
+  const [searchName, setSearchName] = useState('')
   const [busy, setBusy] = useState(false)
+  const [searching, setSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const copy = identityCopy.competitorIntel
   const isMock = client.mode === 'memory'
 
@@ -51,10 +60,31 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
     }
   }
 
+  async function onSearch(event: FormEvent) {
+    event.preventDefault()
+    setSearching(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const result = await client.searchAdsLibrary(brandId, {
+        pageIds: splitCsv(pageIds),
+        countries: splitCsv(countries),
+        competitorName: searchName.trim() || competitorName.trim() || 'Concorrente',
+      })
+      setNotice(copy.importedCount(result.imported))
+      setAds(await client.listCompetitorAds(brandId))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha na busca Ad Library.')
+    } finally {
+      setSearching(false)
+    }
+  }
+
   async function onImport(event: FormEvent) {
     event.preventDefault()
     setBusy(true)
     setError(null)
+    setNotice(null)
     try {
       const snapshot: CompetitorAdSnapshot = {
         id: `ad_assisted_${Date.now()}`,
@@ -81,6 +111,8 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
     }
   }
 
+  const actionsBusy = busy || searching
+
   return (
     <section className="mk-panel mk-reveal" aria-labelledby="identity-competitor-intel-title">
       <header className="mk-page-header">
@@ -96,7 +128,48 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
       <p className="mk-muted">{copy.scaleProxyNote}</p>
       {isMock ? <p className="mk-muted">{copy.localOnly}</p> : null}
 
-      <form className="mk-stack" onSubmit={onImport}>
+      <form className="mk-stack" onSubmit={(event) => void onSearch(event)} style={{ marginTop: '1.25rem' }}>
+        <p className="mk-eyebrow">{copy.searchTitle}</p>
+        <p className="mk-muted">{copy.searchHint}</p>
+        <label className="mk-field">
+          <span className="mk-field__label">Nome do concorrente</span>
+          <input
+            className="mk-input"
+            value={searchName}
+            onChange={(e) => setSearchName(e.target.value)}
+            placeholder="Ex.: Rival UE"
+          />
+        </label>
+        <div className="mk-form-grid mk-form-grid--2">
+          <label className="mk-field">
+            <span className="mk-field__label">{copy.pageIdsLabel}</span>
+            <input
+              className="mk-input"
+              value={pageIds}
+              onChange={(e) => setPageIds(e.target.value)}
+              placeholder="123456789"
+              required
+            />
+          </label>
+          <label className="mk-field">
+            <span className="mk-field__label">{copy.countriesLabel}</span>
+            <input
+              className="mk-input"
+              value={countries}
+              onChange={(e) => setCountries(e.target.value)}
+              placeholder="BR ou DE,FR"
+              required
+            />
+          </label>
+        </div>
+        <div className="mk-page-actions">
+          <button type="submit" className="mk-button mk-button--primary" disabled={actionsBusy}>
+            {searching ? copy.searchBusy : isMock ? copy.searchCtaMock : copy.searchCta}
+          </button>
+        </div>
+      </form>
+
+      <form className="mk-stack" onSubmit={(event) => void onImport(event)} style={{ marginTop: '1.5rem' }}>
         <p className="mk-eyebrow">{copy.importHint}</p>
         <label className="mk-field">
           <span className="mk-field__label">Nome do concorrente</span>
@@ -128,15 +201,16 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
           />
         </label>
         <div className="mk-page-actions">
-          <button type="button" className="mk-button mk-button--secondary" onClick={() => void refresh()} disabled={busy}>
+          <button type="button" className="mk-button mk-button--secondary" onClick={() => void refresh()} disabled={actionsBusy}>
             Listar
           </button>
-          <button type="submit" className="mk-button mk-button--primary" disabled={busy}>
+          <button type="submit" className="mk-button mk-button--primary" disabled={actionsBusy}>
             {isMock ? copy.importCtaMock : copy.importCta}
           </button>
         </div>
       </form>
 
+      {notice ? <p className="mk-muted" role="status">{notice}</p> : null}
       {error ? <p role="alert" className="mk-field__error">{error}</p> : null}
 
       {ads.length === 0 ? (
@@ -144,12 +218,16 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
       ) : (
         <ul className="mk-stack" style={{ listStyle: 'none', padding: 0, marginTop: '1.5rem' }}>
           {ads.map((ad) => {
-            const badge = competitorSourceBadge(ad.source)
+            const sourceBadge = competitorSourceBadge(ad.source)
+            const coverageBadge = competitorCoverageBadge(ad.coverage)
             return (
               <li key={ad.id} className="mk-panel" style={{ padding: '1rem' }}>
-                <div className="mk-page-actions" style={{ justifyContent: 'space-between' }}>
+                <div className="mk-page-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <strong>{ad.competitorName}</strong>
-                  <DataSourceBadge badge={badge} />
+                  <span className="mk-page-actions" style={{ gap: '0.5rem' }}>
+                    <DataSourceBadge badge={sourceBadge} />
+                    <CoverageBadge badge={coverageBadge} />
+                  </span>
                 </div>
                 {ad.bodies[0] ? <p>{ad.bodies[0]}</p> : null}
                 {ad.euTotalReach != null ? (

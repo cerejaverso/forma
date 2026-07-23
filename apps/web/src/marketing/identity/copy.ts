@@ -69,6 +69,34 @@ export const identityCopy = {
     importHint: 'Cola URL da Ad Library ou um snapshot mínimo. A origem será sempre “importação assistida”.',
     scaleProxyNote:
       'Sinais de escala (contagem, duração, variantes) são proxy — não gasto confirmado.',
+    searchTitle: 'Busca Ad Library (API oficial)',
+    searchHint:
+      'Pesquisa por pageId + país via ads_archive. No Brasil a cobertura comercial é fraca — o badge de cobertura deixa isso explícito.',
+    searchCta: 'Buscar e importar via API',
+    searchCtaMock: 'Buscar Ad Library (mock)',
+    searchBusy: 'Buscando…',
+    pageIdsLabel: 'Page IDs (vírgula)',
+    countriesLabel: 'Países (ISO, vírgula)',
+    importedCount: (n: number) =>
+      n === 1 ? '1 anúncio importado da Ad Library.' : `${n} anúncios importados da Ad Library.`,
+  },
+  coverage: {
+    eu_commercial: {
+      label: 'Transparência pública (UE/UK)',
+      hint: 'Dados públicos de transparência (UE/UK). Não inclui gasto exato do concorrente.',
+    },
+    political_issue: {
+      label: 'Arquivo político/issue (API)',
+      hint: 'Arquivo político/issue via API. Cobertura comercial limitada.',
+    },
+    assisted_recommended: {
+      label: 'Importação assistida recomendada',
+      hint: 'Cobertura limitada via API; use importação assistida.',
+    },
+    unsupported: {
+      label: 'Cobertura indisponível',
+      hint: 'Região sem cobertura de Ad Library para este fluxo.',
+    },
   },
   badges: {
     owned_insights: {

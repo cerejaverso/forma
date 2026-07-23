@@ -2,6 +2,8 @@
  * Reexports spike marketing types from `@forma/contracts`.
  * UI stubs must not redefine schemas — contracts are the source of truth.
  */
+import type { AdLibraryCoverage } from '@forma/contracts'
+
 export type {
   BrandProfile,
   BrandProfileDraft,
@@ -35,6 +37,14 @@ export type IdentityDataSourceKind =
   | 'owned_insights'
   | 'ads_archive_api'
   | 'assisted_import'
+
+/** Coverage badge — orthogonal to source (API vs assisted). */
+export type IdentityCoverageBadge = {
+  coverage: AdLibraryCoverage
+  label: string
+  hint: string
+  tone: 'public' | 'assisted' | 'unsupported'
+}
 
 export type IdentityDataSourceBadge = {
   kind: IdentityDataSourceKind

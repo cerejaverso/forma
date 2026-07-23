@@ -5,8 +5,10 @@ import type {
   CompetitorAdSnapshot,
   MetaConnection,
   MetaInsightSyncResult,
+  IdentityCoverageBadge,
   IdentityDataSourceBadge,
   IdentityDataSourceKind,
+  AdLibraryCoverage,
 } from './types'
 import { identityCopy } from './copy'
 import {
@@ -56,6 +58,10 @@ export type IdentityMarketingClient = {
   ): Promise<MetaInsightSyncResult>
   importAssistedAd(snapshot: CompetitorAdSnapshot): Promise<CompetitorAdSnapshot>
   listCompetitorAds(brandId: string): Promise<CompetitorAdSnapshot[]>
+  searchAdsLibrary(
+    brandId: string,
+    input: { pageIds: string[]; countries: string[]; competitorName: string },
+  ): Promise<{ ads: CompetitorAdSnapshot[]; imported: number }>
   /** Seed demo profile + connection + sample ads for manual checklist. */
   seedDemo(brandId: string): Promise<void>
 }
@@ -91,6 +97,22 @@ export function competitorSourceBadge(
   source: CompetitorAdSnapshot['source'],
 ): IdentityDataSourceBadge {
   return dataSourceBadge(source === 'assisted_import' ? 'assisted_import' : 'ads_archive_api')
+}
+
+export function competitorCoverageBadge(coverage: AdLibraryCoverage): IdentityCoverageBadge {
+  const copy = identityCopy.coverage[coverage]
+  const tone: IdentityCoverageBadge['tone'] =
+    coverage === 'eu_commercial' || coverage === 'political_issue'
+      ? 'public'
+      : coverage === 'assisted_recommended'
+        ? 'assisted'
+        : 'unsupported'
+  return {
+    coverage,
+    label: copy.label,
+    hint: copy.hint,
+    tone,
+  }
 }
 
 function toUpsertBody(profile: BrandProfile): Omit<BrandProfileDraft, 'brandId'> {
@@ -180,6 +202,9 @@ export function createHttpIdentityClient(): IdentityMarketingClient {
     },
     async listCompetitorAds(brandId) {
       return marketingApi.listCompetitorAds(brandId)
+    },
+    async searchAdsLibrary(brandId, input) {
+      return marketingApi.searchAdsLibrary(brandId, input)
     },
     async seedDemo() {
       throw unsupported('seedDemo')
@@ -319,6 +344,35 @@ export function createInMemoryIdentityClient(): IdentityMarketingClient {
     },
     async listCompetitorAds(brandId) {
       return [...(ads.get(brandId) ?? [])]
+    },
+    async searchAdsLibrary(brandId, input) {
+      const pageIds = input.pageIds.map((id) => id.trim()).filter(Boolean)
+      const countries = input.countries.map((code) => code.trim().toUpperCase()).filter(Boolean)
+      if (!pageIds.length || !countries.length) {
+        throw new Error('Informe pageIds e countries para buscar na Ad Library.')
+      }
+      const coverage = countries[0] === 'BR' || countries[0] === 'US'
+        ? 'assisted_recommended' as const
+        : countries[0] === 'DE' || countries[0] === 'FR' || countries[0] === 'GB'
+          ? 'eu_commercial' as const
+          : 'political_issue' as const
+      const snapshot: CompetitorAdSnapshot = {
+        id: `ad_archive_mock_${Date.now()}`,
+        brandId,
+        competitorName: input.competitorName.trim() || 'Concorrente (API)',
+        pageId: pageIds[0],
+        source: 'ads_archive_api',
+        coverage,
+        bodies: ['(mock) anúncio via ads_archive — sem ROAS de concorrente.'],
+        platforms: ['facebook', 'instagram'],
+        active: true,
+        importedAt: new Date().toISOString(),
+        notes: `Mock Ad Library · países ${countries.join(', ')}.`,
+      }
+      const list = ads.get(brandId) ?? []
+      list.unshift(snapshot)
+      ads.set(brandId, list)
+      return { ads: [snapshot], imported: 1 }
     },
     async seedDemo(brandId) {
       profiles.set(brandId, fixtureBrandProfile(brandId))
