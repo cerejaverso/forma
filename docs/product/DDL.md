@@ -1,4 +1,4 @@
-# DDL — Identity + Meta Connect
+# DDL — Identity + Meta Connect + Content Studio
 
 Schema SQLite/LibSQL aplicado via `apps/api/src/database.ts` (`migrateDatabase`).
 
@@ -30,3 +30,25 @@ Introduz armazenamento para Brand Profile e Meta Connect (sem rotas HTTP nesta w
 - `meta_insight_rows(connection_id, date_start)`
 
 Ver também `DOMAIN.md` (mapa de pastas) e `META-CONNECT.md` (produto / escopos read-only).
+
+## Version 9 — Content Studio persistence
+
+Introduz armazenamento para Personas, Bastidores e peças de conteúdo (JSON tipado nos contracts; sem rotas HTTP nesta wave).
+
+| Tabela | Papel | JSON tipado (contracts) |
+| --- | --- | --- |
+| `persona_maps` | Mapas de persona por brand | `PersonaMap` → `map_json` |
+| `bastidor_items` | Itens de bastidor (fila raw → usable → used) | `BastidorItem` → `item_json` |
+| `content_pieces` | Peças geradas (argument + format denormalizados) | `ContentPiece` → `piece_json` |
+
+### Constraints relevantes
+
+- `bastidor_items.status`: `raw` \| `usable` \| `used`
+- FKs: `brand_id` → `brands(id)` com `ON DELETE CASCADE`
+- Colunas denormalizadas para query: `persona_maps.name`, `bastidor_items.status` / `score`, `content_pieces.argument_id` / `format`
+
+### Índices
+
+- `persona_maps(brand_id)`
+- `bastidor_items(brand_id, status)`
+- `content_pieces(brand_id, argument_id)`

@@ -7,6 +7,13 @@ export {
   nextBrandProfileVersion,
 } from '../brand-profile/brand-profile-service.js'
 
+export { assertCampaignVoiceAllowed } from '../brand-profile/campaign-voice-gate.js'
+export type {
+  CampaignVoiceGateInput,
+  CampaignVoiceGateResult,
+  CampaignVoiceIntent,
+} from '../brand-profile/campaign-voice-gate.js'
+
 export { lintBrandVoice } from '../brand-profile/voice-linter.js'
 
 export {

@@ -330,6 +330,45 @@ const migrations: Migration[] = [
         ON meta_insight_rows(connection_id, date_start)`,
     ],
   },
+  {
+    version: 9,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS persona_maps (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        map_json TEXT NOT NULL,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS persona_maps_brand_id_idx
+        ON persona_maps(brand_id)`,
+      `CREATE TABLE IF NOT EXISTS bastidor_items (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        item_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('raw', 'usable', 'used')),
+        score REAL NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS bastidor_items_brand_status_idx
+        ON bastidor_items(brand_id, status)`,
+      `CREATE TABLE IF NOT EXISTS content_pieces (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        piece_json TEXT NOT NULL,
+        argument_id TEXT NOT NULL,
+        format TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS content_pieces_brand_argument_idx
+        ON content_pieces(brand_id, argument_id)`,
+    ],
+  },
 ]
 
 export type Database = Client

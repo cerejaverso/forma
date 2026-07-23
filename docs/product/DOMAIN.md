@@ -22,9 +22,9 @@ Testes:
 
 | Pasta | Responsabilidade |
 | --- | --- |
-| `src/marketing/identity/` | Stubs de UI (perfil, Meta Connect, competitor intel) |
+| `src/marketing/identity/` | Perfil, Meta Connect, competitor intel |
 
-Sem rota de produção ligada. Workbench: `IdentityWorkbench`.
+Produção: aba **Meta & perfil** em Brand Settings + card no Hub (`BrandIdentitySection`). Workbench demo: `IdentityWorkbench` (não é rota pública).
 
 ## Contratos
 
