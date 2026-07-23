@@ -5,8 +5,11 @@ import type {
   PromptOutputControls,
   ReferenceRoleId,
 } from './types'
+import type { PromptCoachBrandHints } from './promptSoftWarnings'
 
 export type StudioActionsValue = {
+  /** Brand voice/terms for soft Prompt Coach warnings (optional). */
+  brandCoachHints: PromptCoachBrandHints | null
   updatePrompt: (nodeId: string, prompt: string) => void
   updatePromptInput: (
     nodeId: string,

@@ -1012,6 +1012,27 @@ kbd {
   padding: 14px;
 }
 
+.prompt-node__coach {
+  list-style: none;
+  margin: 0;
+  padding: 0 14px 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.prompt-node__coach-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--text-muted);
+  font-size: 0.65625rem;
+  line-height: 1.35;
+}
+
+.prompt-node__coach-item--risk {
+  color: var(--danger);
+}
+
 .prompt-node__tabs {
   display: grid;
   grid-template-columns: 1fr 40px;

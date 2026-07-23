@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import {
   AlertCircle,
@@ -18,6 +18,7 @@ import {
   getAspectRatioPreset,
 } from '../studio/controls'
 import { useStudioActions } from '../studio/StudioActions'
+import { softWarnImagePrompt } from '../studio/promptSoftWarnings'
 import {
   referenceRoles,
   type PromptStudioNode,
@@ -66,6 +67,7 @@ function PromptNode({
   const promptRef = useRef<HTMLTextAreaElement>(null)
   const [activeTab, setActiveTab] = useState<PromptTab>('compose')
   const {
+    brandCoachHints,
     deleteNode,
     generateFromPrompt,
     removePromptInput,
@@ -73,6 +75,11 @@ function PromptNode({
     updatePromptControls,
     updatePromptInput,
   } = useStudioActions()
+
+  const softWarnings = useMemo(
+    () => softWarnImagePrompt(data.prompt, brandCoachHints),
+    [brandCoachHints, data.prompt],
+  )
 
   useEffect(() => {
     if (data.focusNonce === undefined) return
@@ -193,6 +200,24 @@ function PromptNode({
               aria-label="Prompt para geração de imagem"
             />
           </label>
+
+          {softWarnings.length > 0 ? (
+            <ul className="prompt-node__coach" aria-label="Avisos suaves do Prompt Coach">
+              {softWarnings.map((warning) => (
+                <li
+                  key={`${warning.kind}-${warning.message}`}
+                  className={
+                    warning.kind === 'risk'
+                      ? 'prompt-node__coach-item prompt-node__coach-item--risk'
+                      : 'prompt-node__coach-item'
+                  }
+                >
+                  <AlertCircle aria-hidden="true" size={12} strokeWidth={1.9} />
+                  <span>{warning.message}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
 
           <section className="prompt-node__references" aria-labelledby={`${id}-inputs-title`}>
             <div className="prompt-node__section-heading">

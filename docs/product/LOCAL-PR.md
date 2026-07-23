@@ -17,7 +17,7 @@ Repo **local-only**. Trabalhar **direto em `main`**. Orquestrador implementa **u
 | 30 | Business Discovery public-@ benchmark | ✅ |
 | 31 | Graph-based IG audit (auto) | ✅ |
 | 32 | Auto-persist measured→profile proposal | ✅ |
-| 33 | Prompt Coach soft-warnings no Image Studio | ⏳ |
+| 33 | Prompt Coach soft-warnings no Image Studio | ✅ |
 | 34 | Token encrypt-at-rest | ⏳ |
 
 ## Regras

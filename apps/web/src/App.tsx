@@ -54,6 +54,7 @@ import {
 import ImageNode from './components/ImageNode'
 import PromptNode from './components/PromptNode'
 import { StudioActionsProvider, type StudioActionsValue } from './studio/StudioActions'
+import type { PromptCoachBrandHints } from './studio/promptSoftWarnings'
 import {
   cloneDefaultGenerationControls,
   cloneGenerationControls,
@@ -475,6 +476,7 @@ function StudioCanvas({
   const [toast, setToast] = useState<ToastState | null>(null)
   const [isSavingSelection, setIsSavingSelection] = useState(false)
   const [resolvedMarketingPromptContext, setResolvedMarketingPromptContext] = useState('')
+  const [brandCoachHints, setBrandCoachHints] = useState<PromptCoachBrandHints | null>(null)
   const marketingPromptContext = activeBrandId || activeCampaignId
     ? resolvedMarketingPromptContext
     : ''
@@ -507,6 +509,7 @@ function StudioCanvas({
 
   useEffect(() => {
     if (!activeBrandId && !activeCampaignId) {
+      setBrandCoachHints(null)
       return
     }
 
@@ -530,6 +533,19 @@ function StudioCanvas({
       const palette = Array.isArray(brand?.palette) ? brand.palette.join(', ') : ''
       const channels = Array.isArray(campaign?.channels) ? campaign.channels.join(', ') : ''
       const publicResearch = brand ? researchedBrandContext(brand) : ''
+      if (brand) {
+        setBrandCoachHints({
+          voice: typeof brand.voice === 'string' ? brand.voice : undefined,
+          preferredTerms: Array.isArray(brand.preferredTerms)
+            ? brand.preferredTerms.filter((item): item is string => typeof item === 'string')
+            : [],
+          forbiddenTerms: Array.isArray(brand.forbiddenTerms)
+            ? brand.forbiddenTerms.filter((item): item is string => typeof item === 'string')
+            : [],
+        })
+      } else {
+        setBrandCoachHints(null)
+      }
       const sections = [
         brand
           ? [
@@ -562,6 +578,7 @@ function StudioCanvas({
     }).catch((error: unknown) => {
       if (error instanceof DOMException && error.name === 'AbortError') return
       setResolvedMarketingPromptContext('')
+      setBrandCoachHints(null)
     })
 
     return () => controller.abort()
@@ -1384,6 +1401,7 @@ function StudioCanvas({
 
   const studioActions = useMemo<StudioActionsValue>(
     () => ({
+      brandCoachHints,
       updatePrompt,
       updatePromptInput,
       updatePromptControls,
@@ -1394,6 +1412,7 @@ function StudioCanvas({
       downloadImage,
     }),
     [
+      brandCoachHints,
       deleteNode,
       downloadImage,
       generateFromPrompt,
