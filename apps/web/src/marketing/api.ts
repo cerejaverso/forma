@@ -87,14 +87,17 @@ export type MeasuredProfileUpdateInput = {
   observations?: string[]
   patternsObserved?: string[]
   evidenceId?: string
+  /** Persist as new provisional Brand Profile version (explicit apply). */
+  persist?: boolean
 }
 
-/** Proposal-only response — never auto-persists Brand Profile. */
+/** Proposal response — `persisted` true when `persist:true` saved a provisional version. */
 export type MeasuredProfileUpdateResult = {
   campaignId: string
   brandId: string
   lifecycle: FormaCampaignLifecycle
   persisted: boolean
+  profile?: BrandProfile
   proposal: {
     proposedStatus: Extract<BrandProfileStatus, 'provisional'>
     previousVersion: number

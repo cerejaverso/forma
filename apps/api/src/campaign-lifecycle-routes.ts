@@ -5,6 +5,7 @@ import {
   assertCampaignLifecycleTransition,
 } from './campaign-lifecycle.js'
 import type { BrandProfileRepository } from './brand-profile/brand-profile-repository.js'
+import { persistProfileUpdateFromMeasured } from './brand-profile/persist-profile-from-measured.js'
 import {
   buildProfileUpdateFromMeasured,
   type MeasuredCampaignSignal,
@@ -13,7 +14,7 @@ import type { DomainRepository } from './domain-repository.js'
 
 export type CampaignLifecycleRouteDeps = {
   repository: Pick<DomainRepository, 'getCampaign' | 'updateCampaignLifecycle'>
-  brandProfiles?: Pick<BrandProfileRepository, 'getByBrandId'>
+  brandProfiles?: Pick<BrandProfileRepository, 'getByBrandId' | 'save'>
   getUserId: (c: Context) => string
   now?: () => string
 }
@@ -40,6 +41,8 @@ const measuredProfileUpdateBodySchema = z.object({
   observations: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
   patternsObserved: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
   evidenceId: z.string().trim().min(1).max(120).optional(),
+  /** When true, persists a new provisional profile version (explicit apply). */
+  persist: z.boolean().default(false),
 }).strict()
 
 function requestIdFrom(c: Context) {
@@ -91,7 +94,7 @@ async function parseBody<T>(c: Context, schema: ZodType<T>): Promise<
  * Registers Forma campaign lifecycle HTTP routes.
  *
  * - PATCH `/api/campaigns/:id/lifecycle` — advance one step (`exported|published|measured`)
- * - POST `/api/campaigns/:id/lifecycle/measured-profile-update` — proposal only (no auto-save)
+ * - POST `/api/campaigns/:id/lifecycle/measured-profile-update` — proposal; persist with `persist:true`
  */
 export function registerCampaignLifecycleRoutes<E extends Env>(
   app: Hono<E>,
@@ -180,12 +183,30 @@ export function registerCampaignLifecycleRoutes<E extends Env>(
       evidenceId: parsed.data.evidenceId,
     })
 
+    if (!parsed.data.persist) {
+      return c.json({
+        campaignId: bundle.campaign.id,
+        brandId: bundle.campaign.brandId,
+        lifecycle: bundle.campaign.lifecycle,
+        persisted: false,
+        proposal,
+      })
+    }
+
+    const stamped = persistProfileUpdateFromMeasured({
+      profile,
+      proposal,
+      now: now(),
+    })
+    const saved = await deps.brandProfiles.save(userId, stamped)
+
     return c.json({
       campaignId: bundle.campaign.id,
       brandId: bundle.campaign.brandId,
       lifecycle: bundle.campaign.lifecycle,
-      persisted: false,
+      persisted: true,
       proposal,
+      profile: saved,
     })
   })
 }

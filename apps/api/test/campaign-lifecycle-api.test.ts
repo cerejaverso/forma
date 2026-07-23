@@ -253,6 +253,33 @@ describe('campaign lifecycle API', () => {
       const stillBody = await still.json() as { profile: BrandProfile }
       assert.equal(stillBody.profile.version, created.profile.version)
       assert.equal(stillBody.profile.evidenceSamples.length, beforeEvidenceCount)
+
+      const persisted = await authedRequest(
+        app,
+        cookie,
+        `/api/campaigns/${campaignId}/lifecycle/measured-profile-update`,
+        {
+          method: 'POST',
+          body: {
+            source: 'manual',
+            metrics: { impressions: 1200, clicks: 40 },
+            observations: ['Carrossel performou'],
+            persist: true,
+          },
+        },
+      )
+      const persistedBody = await persisted.json() as {
+        persisted: boolean
+        profile?: BrandProfile
+        proposal: { nextVersion: number }
+        error?: { message: string }
+      }
+      assert.equal(persisted.status, 200, persistedBody.error?.message ?? JSON.stringify(persistedBody))
+      assert.equal(persistedBody.persisted, true)
+      assert.ok(persistedBody.profile)
+      assert.equal(persistedBody.profile.status, 'provisional')
+      assert.equal(persistedBody.profile.version, created.profile.version + 1)
+      assert.ok(persistedBody.profile.evidenceSamples.length > beforeEvidenceCount)
     } finally {
       database.close()
     }

@@ -40,6 +40,10 @@ export type {
   MeasuredCampaignSignal,
   ProfileUpdateFromMeasured,
 } from '../brand-profile/profile-from-measured.js'
+export {
+  draftFromMeasuredProposal,
+  persistProfileUpdateFromMeasured,
+} from '../brand-profile/persist-profile-from-measured.js'
 
 export {
   adaptArgumentToFormats,

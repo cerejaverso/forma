@@ -1,4 +1,4 @@
-import type { BrandProfile, FormaCampaignLifecycle } from '@forma/contracts'
+import type { FormaCampaignLifecycle } from '@forma/contracts'
 import { useState, type FormEvent } from 'react'
 import {
   marketingApi,
@@ -30,31 +30,11 @@ function observationsFromText(value: string): string[] | undefined {
   return items.length ? items : undefined
 }
 
-function toUpsertBody(
-  profile: BrandProfile,
-  proposal: MeasuredProfileUpdateResult['proposal'],
-) {
-  return {
-    synthesis: profile.synthesis,
-    business: profile.business,
-    positioning: profile.positioning,
-    voice: profile.voice,
-    preferredTerms: profile.preferredTerms,
-    forbiddenTerms: profile.forbiddenTerms,
-    repertoireNotes: proposal.draftPatch.repertoireNotes,
-    exposureLimits: profile.exposureLimits,
-    evidenceSamples: proposal.draftPatch.evidenceSamples,
-    soundsLike: profile.soundsLike,
-    doesNotSoundLike: profile.doesNotSoundLike,
-    instructionsForAgents: profile.instructionsForAgents,
-  }
-}
-
 /**
- * Painel de proposta Brand Profile a partir de campanha measured.
- * Só renderiza quando lifecycle === 'measured'. Nunca persiste sem ação explícita.
+ * Painel measured → Brand Profile.
+ * Proposta por padrão; persistência só com ação explícita (`persist: true` no servidor).
  */
-export function MeasuredProfileProposal({ campaignId, brandId, lifecycle, notify }: Props) {
+export function MeasuredProfileProposal({ campaignId, brandId: _brandId, lifecycle, notify }: Props) {
   const copy = measuredProfileProposalCopy
   const [source, setSource] = useState<'manual' | 'meta_insights'>('manual')
   const [observations, setObservations] = useState('')
@@ -72,25 +52,30 @@ export function MeasuredProfileProposal({ campaignId, brandId, lifecycle, notify
 
   const proposal = response?.proposal
 
+  function buildInput(persist: boolean) {
+    const metrics = {
+      impressions: parseOptionalNumber(impressions),
+      clicks: parseOptionalNumber(clicks),
+      spend: parseOptionalNumber(spend),
+      ctr: parseOptionalNumber(ctr),
+      conversions: parseOptionalNumber(conversions),
+    }
+    const hasMetrics = Object.values(metrics).some((value) => value !== undefined)
+    return {
+      source,
+      observations: observationsFromText(observations),
+      metrics: hasMetrics ? metrics : undefined,
+      persist,
+    }
+  }
+
   async function onPropose(event: FormEvent) {
     event.preventDefault()
     setBusy('propose')
     setError(null)
     setAppliedVersion(null)
     try {
-      const metrics = {
-        impressions: parseOptionalNumber(impressions),
-        clicks: parseOptionalNumber(clicks),
-        spend: parseOptionalNumber(spend),
-        ctr: parseOptionalNumber(ctr),
-        conversions: parseOptionalNumber(conversions),
-      }
-      const hasMetrics = Object.values(metrics).some((value) => value !== undefined)
-      const next = await marketingApi.measuredProfileUpdate(campaignId, {
-        source,
-        observations: observationsFromText(observations),
-        metrics: hasMetrics ? metrics : undefined,
-      })
+      const next = await marketingApi.measuredProfileUpdate(campaignId, buildInput(false))
       setResponse(next)
     } catch (err) {
       setResponse(null)
@@ -103,19 +88,15 @@ export function MeasuredProfileProposal({ campaignId, brandId, lifecycle, notify
   }
 
   async function onApply() {
-    if (!proposal) return
     setBusy('apply')
     setError(null)
     try {
-      const current = await marketingApi.brandProfile(brandId)
-      if (!current) {
-        setError(copy.missingProfile)
-        notify?.(copy.missingProfile, 'error')
-        return
+      const next = await marketingApi.measuredProfileUpdate(campaignId, buildInput(true))
+      setResponse(next)
+      if (next.persisted && next.profile) {
+        setAppliedVersion(next.profile.version)
+        notify?.(copy.applied(next.profile.version), 'success')
       }
-      const saved = await marketingApi.upsertBrandProfile(brandId, toUpsertBody(current, proposal))
-      setAppliedVersion(saved.version)
-      notify?.(copy.applied(saved.version), 'success')
     } catch (err) {
       const message = toMessage(err)
       setError(message)
@@ -231,10 +212,12 @@ export function MeasuredProfileProposal({ campaignId, brandId, lifecycle, notify
 
       {proposal ? (
         <div className="mk-stack" data-persisted={response?.persisted === true ? 'true' : 'false'}>
-          <h3>{copy.proposalTitle}</h3>
+          <h3>{response?.persisted ? copy.proposalTitlePersisted : copy.proposalTitle}</h3>
           <p className="mk-muted">
             {copy.versionHint(proposal.previousVersion, proposal.nextVersion)}
-            {response?.persisted === false ? ' · API não persistiu automaticamente.' : null}
+            {response?.persisted
+              ? ` · ${copy.persistedHint}`
+              : ` · ${copy.notPersistedHint}`}
           </p>
 
           <div>
@@ -275,16 +258,18 @@ export function MeasuredProfileProposal({ campaignId, brandId, lifecycle, notify
             <pre className="mk-code-block">{proposal.repertoireNotesDraft}</pre>
           </div>
 
-          <div className="mk-page-actions">
-            <button
-              type="button"
-              className="mk-button mk-button--primary"
-              disabled={busy !== 'idle'}
-              onClick={() => void onApply()}
-            >
-              {busy === 'apply' ? copy.applying : copy.applyCta}
-            </button>
-          </div>
+          {!response?.persisted ? (
+            <div className="mk-page-actions">
+              <button
+                type="button"
+                className="mk-button mk-button--primary"
+                disabled={busy !== 'idle'}
+                onClick={() => void onApply()}
+              >
+                {busy === 'apply' ? copy.applying : copy.applyCta}
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>

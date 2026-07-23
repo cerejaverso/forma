@@ -22,7 +22,7 @@ export const measuredProfileProposalCopy = {
   eyebrow: 'Measured → Brand Profile',
   title: 'Proposta de atualização do perfil',
   lede:
-    'A partir desta campanha measured, o Forma monta uma proposta de evidência provisória. Nada é gravado no Brand Profile até você revisar e aplicar.',
+    'A partir desta campanha measured, o Forma monta uma proposta de evidência provisória. Persistência só com ação explícita (nova versão provisional).',
   disclaimer:
     'Isto é uma proposta — não valida o perfil, não sobrescreve evidências existentes em silêncio e não afirma ROAS (nem de concorrentes).',
   observationsLabel: 'Observações qualitativas',
@@ -40,16 +40,19 @@ export const measuredProfileProposalCopy = {
   conversions: 'Conversões',
   generateCta: 'Gerar proposta',
   generating: 'Montando proposta…',
-  applyCta: 'Aplicar como rascunho provisório',
-  applying: 'Aplicando rascunho…',
+  applyCta: 'Persistir como versão provisional',
+  applying: 'Persistindo…',
   proposalTitle: 'Proposta (ainda não persistida)',
+  proposalTitlePersisted: 'Proposta persistida',
+  notPersistedHint: 'API não persistiu — revise e aplique explicitamente.',
+  persistedHint: 'Nova versão provisional gravada no Brand Profile.',
   notesTitle: 'Notas da proposta',
   evidenceTitle: 'Evidências sugeridas',
   repertoireTitle: 'Notas de repertório propostas',
   versionHint: (from: number, to: number) =>
     `Versão atual v${from} → proposta v${to} (status provisional).`,
   applied: (version: number) =>
-    `Rascunho provisório aplicado (v${version}). Revise o Brand Profile antes de validar.`,
+    `Rascunho provisório persistido (v${version}). Revise o Brand Profile antes de validar.`,
   missingProfile:
     'Crie um Brand Profile antes de propor evidência a partir de measured.',
   emptyEvidence: 'Nenhuma evidência nova nesta proposta.',
