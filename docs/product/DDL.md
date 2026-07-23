@@ -52,3 +52,21 @@ Introduz armazenamento para Personas, Bastidores e peças de conteúdo (JSON tip
 - `persona_maps(brand_id)`
 - `bastidor_items(brand_id, status)`
 - `content_pieces(brand_id, argument_id)`
+
+## Version 10 — IG Audit (manual Wave 3.0)
+
+Introduz armazenamento para auditorias manuais de perfil Instagram (checklist scores; Graph automático fica na Wave 4).
+
+| Tabela | Papel | JSON tipado (contracts) |
+| --- | --- | --- |
+| `ig_audits` | Auditorias por brand (`draft` \| `completed`) | `IgAudit` → `audit_json` |
+
+### Constraints relevantes
+
+- `ig_audits.status`: `draft` \| `completed`
+- FK: `brand_id` → `brands(id)` com `ON DELETE CASCADE`
+- Colunas denormalizadas: `status`, `overall_score` (média 0–10 ou NULL)
+
+### Índices
+
+- `ig_audits(brand_id, status)`

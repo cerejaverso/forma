@@ -1300,3 +1300,5 @@ export type BulkCreativeRequest = z.infer<typeof bulkCreativeRequestSchema>
 export * from './brand-profile.js'
 export * from './content-studio.js'
 export * from './meta-connect.js'
+export * from './prompt-coach.js'
+export * from './ig-audit.js'

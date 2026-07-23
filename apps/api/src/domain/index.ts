@@ -48,6 +48,21 @@ export { registerContentStudioRoutes } from '../content-studio/register-routes.j
 export type { ContentStudioRouteDeps } from '../content-studio/register-routes.js'
 
 export {
+  computeOverallScore,
+  createIgAudit,
+  updateIgAudit,
+} from '../ig-audit/ig-audit-service.js'
+export type {
+  CreateIgAuditInput,
+  UpdateIgAuditInput,
+} from '../ig-audit/ig-audit-service.js'
+
+export { IgAuditRepository } from '../ig-audit/ig-audit-repository.js'
+
+export { registerIgAuditRoutes } from '../ig-audit/register-routes.js'
+export type { IgAuditRouteDeps } from '../ig-audit/register-routes.js'
+
+export {
   createPersonaMap,
   linkPersonaToResearchSegments,
   listPersonaClaims,
@@ -153,3 +168,8 @@ export {
   scaleSignalsHaveDishonestCopy,
   scaleSignalsMentionRoas,
 } from '../meta/scale-signals.js'
+
+export { coachPrompt } from '../prompt-coach/prompt-coach-service.js'
+
+export { registerPromptCoachRoutes } from '../prompt-coach/register-routes.js'
+export type { PromptCoachRouteDeps } from '../prompt-coach/register-routes.js'

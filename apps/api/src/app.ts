@@ -72,6 +72,9 @@ import { ContentStudioRepository } from './content-studio/content-studio-reposit
 import { registerContentStudioRoutes } from './content-studio/register-routes.js'
 import type { AdsLibraryClient } from './meta/ads-library-client.js'
 import { registerAdsLibraryRoutes } from './meta/register-ads-library-routes.js'
+import { IgAuditRepository } from './ig-audit/ig-audit-repository.js'
+import { registerIgAuditRoutes } from './ig-audit/register-routes.js'
+import { registerPromptCoachRoutes } from './prompt-coach/register-routes.js'
 import {
   CreativeServiceError,
   MAX_BULK_CREATIVE_CALLS,
@@ -141,6 +144,7 @@ export type CreateAppOptions = {
   contentStudioRepository?: ContentStudioRepository
   /** Injectable Ad Library client — FakeAdsLibraryClient in tests; never scrape. */
   adsLibraryClient?: AdsLibraryClient
+  igAuditRepository?: IgAuditRepository
   /** Injectable Insights client — use FakeInsightsClient in tests; never hit real Meta network. */
   insightsClient?: InsightsClient
   metaOAuthSessionStore?: MetaOAuthSessionStore
@@ -636,6 +640,8 @@ export function createApp(options: CreateAppOptions = {}) {
   const contentStudioRepository = options.contentStudioRepository
     ?? (options.database ? new ContentStudioRepository(options.database) : undefined)
   const adsLibraryClient = options.adsLibraryClient
+  const igAuditRepository = options.igAuditRepository
+    ?? (options.database ? new IgAuditRepository(options.database) : undefined)
   const insightsClient = options.insightsClient
   const metaOAuthSessionStore = options.metaOAuthSessionStore ?? new MetaOAuthSessionStore()
   const creativeService = options.imageService && repository && assetStore
@@ -1818,6 +1824,24 @@ export function createApp(options: CreateAppOptions = {}) {
       },
     })
   }
+
+  if (repository && igAuditRepository) {
+    registerIgAuditRoutes(app, {
+      repository,
+      igAudits: igAuditRepository,
+      getUserId: (c) => currentSession(c).user.id,
+    })
+  }
+
+  registerPromptCoachRoutes(app, {
+    getUserId: (c) => {
+      try {
+        return currentSession(c).user.id
+      } catch {
+        return null
+      }
+    },
+  })
 
   app.get('/api/brands/:id/assets', async (c) => {
     if (!repository || !assetStore) {

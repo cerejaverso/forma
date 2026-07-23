@@ -369,6 +369,23 @@ const migrations: Migration[] = [
         ON content_pieces(brand_id, argument_id)`,
     ],
   },
+  {
+    version: 10,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS ig_audits (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        audit_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('draft', 'completed')),
+        overall_score REAL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS ig_audits_brand_status_idx
+        ON ig_audits(brand_id, status)`,
+    ],
+  },
 ]
 
 export type Database = Client

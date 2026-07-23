@@ -1,25 +1,18 @@
 # Local delivery workflow
 
-Repo **local-only**. Trabalhar **direto em `main`**.
-
-## Protocolo (Mac)
-
-1. **No máximo 2 subagentes em paralelo.**
-2. Paths exclusivos; subagente **não commit**.
-3. Orquestrador concilia → testa → **um commit em `main`** → próximo par.
+Repo **local-only**. Trabalhar **direto em `main`**. **Máx. 2 agentes**.
 
 ## Entregue
 
 | ID | Escopo | Status |
 | --- | --- | --- |
-| 01–13 | Identity + Meta + Content Studio API + Ad Library + voice gate | ✅ |
-| 14 | Content Studio UI (Settings aba) | ✅ |
-| 15 | Campaign lifecycle + profile-from-measured | ✅ |
+| 01–15 | Identity → Content Studio UI + measured lifecycle | ✅ |
+| 16 | Prompt Coach | ✅ |
+| 17 | Auditoria IG manual (DDL 10 + API) | ✅ |
 
-## Fila
+## Fila restante
 
-| ID | Workstream | Status |
-| --- | --- | --- |
-| 16 | Prompt Coach interno | próximo |
-| 17 | Auditoria IG manual (Wave 3.0) | próximo |
-| 18 | Wire lifecycle HTTP em app.ts | depois |
+| ID | Workstream |
+| --- | --- |
+| 18 | Wire lifecycle HTTP + UI Prompt Coach / IG audit leve |
+| 19 | Campaign status persistence for Forma lifecycle |
