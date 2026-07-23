@@ -75,6 +75,7 @@ import { registerAdsLibraryRoutes } from './meta/register-ads-library-routes.js'
 import { IgAuditRepository } from './ig-audit/ig-audit-repository.js'
 import { registerIgAuditRoutes } from './ig-audit/register-routes.js'
 import { registerPromptCoachRoutes } from './prompt-coach/register-routes.js'
+import { registerCampaignLifecycleRoutes } from './campaign-lifecycle-routes.js'
 import {
   CreativeServiceError,
   MAX_BULK_CREATIVE_CALLS,
@@ -559,6 +560,7 @@ async function serializeCampaign(
     frequency: campaign.frequency,
     notes: campaign.notes,
     status: campaign.status,
+    lifecycle: campaign.lifecycle,
     engine: campaign.engine,
     assetIds: bundle.assetIds,
     resources: bundle.resources.map((resource) => ({
@@ -1842,6 +1844,14 @@ export function createApp(options: CreateAppOptions = {}) {
       }
     },
   })
+
+  if (repository) {
+    registerCampaignLifecycleRoutes(app, {
+      repository,
+      brandProfiles: brandProfileRepository,
+      getUserId: (c) => currentSession(c).user.id,
+    })
+  }
 
   app.get('/api/brands/:id/assets', async (c) => {
     if (!repository || !assetStore) {

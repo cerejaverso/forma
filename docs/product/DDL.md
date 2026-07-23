@@ -70,3 +70,22 @@ Introduz armazenamento para auditorias manuais de perfil Instagram (checklist sc
 ### Índices
 
 - `ig_audits(brand_id, status)`
+
+## Version 11 — Forma campaign lifecycle
+
+Adiciona coluna `lifecycle` em `campaigns` para o ciclo de performance Forma
+(`draft → exported → published → measured`). Ortogonal a `campaigns.status`
+(estados de planejamento / engine).
+
+| Coluna | Papel | Contrato |
+| --- | --- | --- |
+| `campaigns.lifecycle` | Status do ciclo Forma (default `draft`) | `FormaCampaignLifecycle` |
+
+### Constraints relevantes
+
+- `campaigns.lifecycle`: `draft` \| `exported` \| `published` \| `measured`
+- Não reutiliza `campaigns.status` (planejamento) — lifecycle é coluna dedicada
+
+### Índices
+
+- `campaigns(lifecycle)`

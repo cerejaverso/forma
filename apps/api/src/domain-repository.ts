@@ -4,10 +4,12 @@ import {
   brandResearchReportSchema,
   brandResearchReviewStatusSchema,
   brandResearchStatusSchema,
+  formaCampaignLifecycleSchema,
   type BrandResearchReport,
   type BrandResearchSnapshot,
   type CampaignPlacement,
   type CampaignResourceRole,
+  type FormaCampaignLifecycle,
   type GenerationAspectRatio,
 } from '@forma/contracts'
 import type { Database } from './database.js'
@@ -62,6 +64,8 @@ export type CampaignRecord = {
   frequency: string
   notes: string
   status: string
+  /** Forma performance lifecycle — orthogonal to `status` (planning). */
+  lifecycle: FormaCampaignLifecycle
   engine: string
   summary: string
   bigIdea: string
@@ -203,6 +207,11 @@ function brandFromRow(row: Row): BrandRecord {
   }
 }
 
+function campaignLifecycleFromRow(row: Row): FormaCampaignLifecycle {
+  const parsed = formaCampaignLifecycleSchema.safeParse(rowString(row, 'lifecycle') || 'draft')
+  return parsed.success ? parsed.data : 'draft'
+}
+
 function campaignFromRow(row: Row): CampaignRecord {
   return {
     id: rowString(row, 'id'),
@@ -220,6 +229,7 @@ function campaignFromRow(row: Row): CampaignRecord {
     frequency: rowString(row, 'frequency'),
     notes: rowString(row, 'notes'),
     status: rowString(row, 'status'),
+    lifecycle: campaignLifecycleFromRow(row),
     engine: rowString(row, 'engine'),
     summary: rowString(row, 'plan_summary'),
     bigIdea: rowString(row, 'big_idea'),
@@ -276,7 +286,7 @@ function creativeVariantFromRow(row: Row): CampaignCreativeVariantRecord {
 
 const campaignColumns = `id, user_id, brand_id, title, theme, objective, offer,
   channels_json, start_date, end_date, timezone, posts_per_week, frequency, notes,
-  status, engine, plan_summary, big_idea, audience_insight, conversion_strategy,
+  status, lifecycle, engine, plan_summary, big_idea, audience_insight, conversion_strategy,
   cadence_rationale, creative_direction, content_pillars_json, kpis_json,
   created_at, updated_at`
 
@@ -583,6 +593,26 @@ export class DomainRepository {
       })),
       posts,
     }
+  }
+
+  /**
+   * Persists Forma performance lifecycle (`draft|exported|published|measured`).
+   * Caller must validate the transition with `assertCampaignLifecycleTransition`.
+   */
+  async updateCampaignLifecycle(
+    userId: string,
+    campaignId: string,
+    lifecycle: FormaCampaignLifecycle,
+  ): Promise<CampaignBundle | null> {
+    const existing = await this.getCampaign(userId, campaignId)
+    if (!existing) return null
+    const now = new Date().toISOString()
+    await this.#database.execute({
+      sql: `UPDATE campaigns SET lifecycle = ?, updated_at = ?
+        WHERE id = ? AND user_id = ?`,
+      args: [lifecycle, now, campaignId, userId],
+    })
+    return this.getCampaign(userId, campaignId)
   }
 
   async attachCampaignAssets(userId: string, campaignId: string, assetIds: string[]) {

@@ -7,6 +7,9 @@ import type {
   ContentFormat,
   ContentFunction,
   ContentPiece,
+  IgAudit,
+  IgAuditDraft,
+  IgAuditStatus,
   MetaConnectedAssets,
   MetaConnectScope,
   MetaConnection,
@@ -15,6 +18,8 @@ import type {
   CompetitorAdSnapshot,
   PersonaClaim,
   PersonaMap,
+  PromptCoachInput,
+  PromptCoachOutput,
   StoryScreen,
 } from '@forma/contracts'
 import type {
@@ -629,6 +634,50 @@ export const marketingApi = {
       },
     )
     return value.pieces
+  },
+
+  async coachPrompt(input: PromptCoachInput) {
+    return request<PromptCoachOutput>('/api/prompt-coach', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  },
+
+  async listIgAudits(brandId: string, status?: IgAuditStatus) {
+    const params = new URLSearchParams()
+    if (status) params.set('status', status)
+    const qs = params.toString()
+    const value = await request<{ audits: IgAudit[] }>(
+      `/api/brands/${brandId}/ig-audits${qs ? `?${qs}` : ''}`,
+    )
+    return value.audits
+  },
+
+  async createIgAudit(brandId: string, input: IgAuditDraft) {
+    const value = await request<{ audit: IgAudit }>(`/api/brands/${brandId}/ig-audits`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return value.audit
+  },
+
+  async getIgAudit(brandId: string, auditId: string) {
+    const value = await request<{ audit: IgAudit }>(`/api/brands/${brandId}/ig-audits/${auditId}`)
+    return value.audit
+  },
+
+  async updateIgAudit(brandId: string, auditId: string, input: Omit<IgAuditDraft, 'id'>) {
+    const value = await request<{ audit: IgAudit }>(`/api/brands/${brandId}/ig-audits/${auditId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    })
+    return value.audit
+  },
+
+  async deleteIgAudit(brandId: string, auditId: string) {
+    await request<{ ok: true }>(`/api/brands/${brandId}/ig-audits/${auditId}`, {
+      method: 'DELETE',
+    })
   },
 }
 

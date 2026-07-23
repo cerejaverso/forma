@@ -2,17 +2,16 @@
 
 Repo **local-only**. Trabalhar **direto em `main`**. **Máx. 2 agentes**.
 
-## Entregue
+## Entregue (wave atual)
 
 | ID | Escopo | Status |
 | --- | --- | --- |
-| 01–15 | Identity → Content Studio UI + measured lifecycle | ✅ |
-| 16 | Prompt Coach | ✅ |
-| 17 | Auditoria IG manual (DDL 10 + API) | ✅ |
+| 01–17 | Identity → Meta → Content Studio → Coach → IG audit API | ✅ |
+| 18 | UI Prompt Coach + Auditoria IG | ✅ |
+| 19 | Campaign lifecycle HTTP + migration 11 | ✅ |
 
-## Fila restante
+## Fila opcional / polish
 
-| ID | Workstream |
-| --- | --- |
-| 18 | Wire lifecycle HTTP + UI Prompt Coach / IG audit leve |
-| 19 | Campaign status persistence for Forma lifecycle |
+- UI de avanço de lifecycle na campanha
+- Persistência automática do profile proposal (hoje só proposta)
+- Graph IG audit automático (Wave 4+)

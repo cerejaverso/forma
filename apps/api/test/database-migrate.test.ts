@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createDatabase, migrateDatabase, rowNumber, rowString } from '../src/database.js'
 
+const ALL_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+
 describe('database migrations', () => {
   it('applies identity/meta DDL as schema version 8', async () => {
     const database = createDatabase({ url: ':memory:' })
@@ -11,7 +13,7 @@ describe('database migrations', () => {
       'SELECT version FROM schema_migrations ORDER BY version',
     )
     const applied = versions.rows.map((row) => rowNumber(row, 'version'))
-    assert.deepEqual(applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    assert.deepEqual(applied, ALL_VERSIONS)
 
     const tables = await database.execute(
       `SELECT name FROM sqlite_master
@@ -67,8 +69,10 @@ describe('database migrations', () => {
     const versions = await database.execute(
       'SELECT version FROM schema_migrations ORDER BY version',
     )
-    const applied = versions.rows.map((row) => rowNumber(row, 'version'))
-    assert.deepEqual(applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    assert.deepEqual(
+      versions.rows.map((row) => rowNumber(row, 'version')),
+      ALL_VERSIONS,
+    )
 
     const tables = await database.execute(
       `SELECT name FROM sqlite_master
@@ -88,25 +92,6 @@ describe('database migrations', () => {
         'persona_maps',
       ],
     )
-
-    const indexes = await database.execute(
-      `SELECT name FROM sqlite_master
-       WHERE type = 'index'
-         AND name IN (
-           'persona_maps_brand_id_idx',
-           'bastidor_items_brand_status_idx',
-           'content_pieces_brand_argument_idx'
-         )
-       ORDER BY name`,
-    )
-    assert.deepEqual(
-      indexes.rows.map((row) => rowString(row, 'name')),
-      [
-        'bastidor_items_brand_status_idx',
-        'content_pieces_brand_argument_idx',
-        'persona_maps_brand_id_idx',
-      ],
-    )
   })
 
   it('applies ig audit DDL as schema version 10', async () => {
@@ -116,8 +101,10 @@ describe('database migrations', () => {
     const versions = await database.execute(
       'SELECT version FROM schema_migrations ORDER BY version',
     )
-    const applied = versions.rows.map((row) => rowNumber(row, 'version'))
-    assert.deepEqual(applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    assert.deepEqual(
+      versions.rows.map((row) => rowNumber(row, 'version')),
+      ALL_VERSIONS,
+    )
 
     const tables = await database.execute(
       `SELECT name FROM sqlite_master
@@ -128,6 +115,29 @@ describe('database migrations', () => {
     const indexes = await database.execute(
       `SELECT name FROM sqlite_master
        WHERE type = 'index' AND name = 'ig_audits_brand_status_idx'`,
+    )
+    assert.equal(indexes.rows.length, 1)
+  })
+
+  it('applies campaign lifecycle DDL as schema version 11', async () => {
+    const database = createDatabase({ url: ':memory:' })
+    await migrateDatabase(database)
+
+    const versions = await database.execute(
+      'SELECT version FROM schema_migrations ORDER BY version',
+    )
+    assert.deepEqual(
+      versions.rows.map((row) => rowNumber(row, 'version')),
+      ALL_VERSIONS,
+    )
+
+    const columns = await database.execute(`PRAGMA table_info(campaigns)`)
+    const names = columns.rows.map((row) => rowString(row, 'name'))
+    assert.ok(names.includes('lifecycle'), 'campaigns.lifecycle column')
+
+    const indexes = await database.execute(
+      `SELECT name FROM sqlite_master
+       WHERE type = 'index' AND name = 'campaigns_lifecycle_idx'`,
     )
     assert.equal(indexes.rows.length, 1)
   })

@@ -1,0 +1,18 @@
+export const promptCoachCopy = {
+  eyebrow: 'Prompt Coach',
+  title: 'Refine o briefing antes de executar',
+  lede: 'O coach melhora o texto e aponta riscos. Ele não gera imagem, não publica e não executa a tarefa.',
+  disclaimer: 'Somente orientação — a tarefa não é executada.',
+  briefingLabel: 'Briefing atual',
+  briefingHint: 'Cole o pedido cru. Quanto mais concreto, melhor o retorno.',
+  briefingPlaceholder: 'Ex.: Criar um post para o lançamento do novo kit, tom leve, foco no ritual da manhã…',
+  goalLabel: 'Objetivo (opcional)',
+  goalPlaceholder: 'Ex.: Aumentar cliques no link da bio',
+  submitCta: 'Melhorar briefing',
+  resultTitle: 'Briefing aprimorado',
+  notesTitle: 'Notas do coach',
+  risksTitle: 'Riscos',
+  emptyNotes: 'Nenhuma nota adicional.',
+  emptyRisks: 'Nenhum risco destacado.',
+  didNotExecute: 'Confirmado: o Prompt Coach não executou a tarefa.',
+} as const

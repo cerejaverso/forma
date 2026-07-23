@@ -23,6 +23,9 @@ export {
 } from '../campaign-lifecycle.js'
 export type { CampaignLifecycleTransitionResult } from '../campaign-lifecycle.js'
 
+export { registerCampaignLifecycleRoutes } from '../campaign-lifecycle-routes.js'
+export type { CampaignLifecycleRouteDeps } from '../campaign-lifecycle-routes.js'
+
 export { buildProfileUpdateFromMeasured } from '../brand-profile/profile-from-measured.js'
 export type {
   BuildProfileUpdateFromMeasuredInput,

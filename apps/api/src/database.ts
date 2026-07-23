@@ -386,6 +386,16 @@ const migrations: Migration[] = [
         ON ig_audits(brand_id, status)`,
     ],
   },
+  {
+    version: 11,
+    statements: [
+      // Forma performance lifecycle — orthogonal to campaigns.status (planning).
+      `ALTER TABLE campaigns ADD COLUMN lifecycle TEXT NOT NULL DEFAULT 'draft'
+        CHECK (lifecycle IN ('draft', 'exported', 'published', 'measured'))`,
+      `CREATE INDEX IF NOT EXISTS campaigns_lifecycle_idx
+        ON campaigns(lifecycle)`,
+    ],
+  },
 ]
 
 export type Database = Client
