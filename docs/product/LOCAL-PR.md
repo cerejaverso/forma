@@ -1,19 +1,27 @@
 # Local delivery workflow
 
-Repo **local-only**. Trabalhar **direto em `main`**. **Máx. 2 agentes**.
+Repo **local-only**. Trabalhar **direto em `main`**. **Máx. 2 agentes**. Orquestrador concilia + 1 commit.
 
-## Entregue (wave atual)
+## Entregue
 
 | ID | Escopo | Status |
 | --- | --- | --- |
-| 01–17 | Identity → Meta → Content Studio → Coach → IG audit API | ✅ |
-| 18 | Auditoria IG UI (Prompt Coach passou a interno) | ✅ |
-| 19 | Campaign lifecycle HTTP + migration 11 | ✅ |
-| 20–21 | Lifecycle UI + measured→profile proposal UI | ✅ |
-| 22 | Prompt Coach pivot: interno no pipeline de criativos | ✅ |
+| 01–22 | Waves 1–3 core + Coach interno + lifecycle UI | ✅ |
+| 23 | Real Marketing API Insights client + wire server | ✅ |
+| 25 | Real Ad Library HTTP client + wire server | ⏳ |
+| 26 | Ad Library search UI + coverage badges | ⏳ |
+| 27 | Brand Profile full block editor | ⏳ |
+| 28 | Profile version history + diff | ⏳ |
+| 29 | Instagram Graph Insights (organic owned) | ⏳ |
+| 30 | Business Discovery public-@ benchmark | ⏳ |
+| 31 | Graph-based IG audit (auto) | ⏳ |
+| 32 | Auto-persist measured→profile proposal | ⏳ |
+| 33 | Prompt Coach soft-warnings no Image Studio | ⏳ |
+| 34 | Token encrypt-at-rest | ⏳ |
 
-## Fila opcional / polish
+## Regras
 
-- Persistência automática do profile proposal (hoje só proposta)
-- Graph IG audit automático (Wave 4+)
-- Prompt Coach no Image Studio (opt-in / soft-warnings)
+- Sem feature branches / merge circus.
+- Agentes **não commitam**.
+- Preferir módulos `register*Routes` / clients injetáveis.
+- Meta v1 = read-only; nunca ROAS de concorrente.

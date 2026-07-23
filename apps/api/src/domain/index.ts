@@ -121,6 +121,7 @@ export {
   syncOwnedInsights,
 } from '../meta/insights-sync.js'
 export type { InsightsClient, InsightsFetchInput, SyncOwnedInsightsInput } from '../meta/insights-sync.js'
+export { createGraphInsightsClient } from '../meta/graph-insights-client.js'
 
 export {
   buildFormaCreativeUtm,

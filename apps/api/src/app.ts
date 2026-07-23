@@ -1630,11 +1630,21 @@ export function createApp(options: CreateAppOptions = {}) {
       )
     }
 
+    const adAccountId = connection.assets.adAccountIds[0]
+    if (!adAccountId) {
+      throw new ApiRouteError(
+        400,
+        'META_AD_ACCOUNT_REQUIRED',
+        'Selecione ao menos um Ad Account na conexão Meta para sincronizar Insights.',
+      )
+    }
+
     const syncedAt = new Date().toISOString()
     const result = await syncOwnedInsights({
       client: insightsClient,
       connectionId: connection.id,
       accessToken: token.accessToken,
+      adAccountId,
       dateStart: body.dateStart,
       dateStop: body.dateStop,
       level: body.level,

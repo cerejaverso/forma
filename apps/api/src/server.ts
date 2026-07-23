@@ -11,6 +11,7 @@ import {
 import { createDatabase, migrateDatabase } from './database.js'
 import { createOpenAIClient, createOpenAIImageService } from './image-service.js'
 import { createOpenAILogoDescribeService } from './logo-describe-service.js'
+import { createGraphInsightsClient } from './meta/graph-insights-client.js'
 
 function readInteger(name: string, fallback: number, minimum: number, maximum: number) {
   const rawValue = process.env[name]
@@ -110,6 +111,7 @@ async function main() {
     campaignService,
     brandResearchService,
     logoDescribeService,
+    insightsClient: createGraphInsightsClient(),
     allowedOrigins: readAllowedOrigins(production),
     production,
     generationRateLimit: {

@@ -11,6 +11,8 @@ export type InsightsFetchInput = {
   dateStart: string
   dateStop: string
   level?: 'account' | 'campaign' | 'adset' | 'ad'
+  /** Required by Graph Marketing API client (`act_…`). Optional for FakeInsightsClient. */
+  adAccountId?: string
 }
 
 /**
@@ -38,6 +40,7 @@ export type SyncOwnedInsightsInput = {
   dateStart: string
   dateStop: string
   level?: InsightsFetchInput['level']
+  adAccountId?: string
   syncedAt: string
   idFactory: (index: number) => string
   /** metaAdId -> formaCreativeAssetId */
@@ -59,6 +62,7 @@ export async function syncOwnedInsights(
     dateStart: input.dateStart,
     dateStop: input.dateStop,
     level: input.level,
+    adAccountId: input.adAccountId,
   })
 
   return syncInsights({
