@@ -276,4 +276,60 @@ describe('brand profile API', () => {
       database.close()
     }
   })
+
+  it('arquiva versão anterior e expõe history/diff', async () => {
+    const { app, database } = await fixture()
+    try {
+      const { cookie } = await register(app, 'history@example.com')
+      const brandId = await createBrand(app, cookie)
+
+      const v1 = await authedRequest(app, cookie, `/api/brands/${brandId}/profile`, {
+        method: 'PUT',
+        body: draftBody(brandId),
+      })
+      assert.equal(v1.status, 201)
+      const first = (await v1.json() as { profile: BrandProfile }).profile
+      assert.equal(first.version, 1)
+
+      const v2 = await authedRequest(app, cookie, `/api/brands/${brandId}/profile`, {
+        method: 'PUT',
+        body: {
+          ...draftBody(brandId),
+          synthesis: 'Síntese atualizada para v2',
+        },
+      })
+      assert.equal(v2.status, 200)
+      const second = (await v2.json() as { profile: BrandProfile }).profile
+      assert.equal(second.version, 2)
+
+      const versionsResponse = await authedRequest(app, cookie, `/api/brands/${brandId}/profile/versions`)
+      assert.equal(versionsResponse.status, 200)
+      const versions = (await versionsResponse.json() as {
+        versions: Array<{ version: number; current: boolean }>
+      }).versions
+      assert.ok(versions.some((item) => item.version === 2 && item.current))
+      assert.ok(versions.some((item) => item.version === 1 && !item.current))
+
+      const archived = await authedRequest(app, cookie, `/api/brands/${brandId}/profile/versions/1`)
+      assert.equal(archived.status, 200)
+      const archivedProfile = (await archived.json() as { profile: BrandProfile }).profile
+      assert.equal(archivedProfile.version, 1)
+      assert.equal(archivedProfile.synthesis, first.synthesis)
+
+      const diffResponse = await authedRequest(
+        app,
+        cookie,
+        `/api/brands/${brandId}/profile/diff?from=1&to=2`,
+      )
+      assert.equal(diffResponse.status, 200)
+      const diff = (await diffResponse.json() as {
+        diff: { fromVersion: number; toVersion: number; changes: Array<{ path: string }> }
+      }).diff
+      assert.equal(diff.fromVersion, 1)
+      assert.equal(diff.toVersion, 2)
+      assert.ok(diff.changes.some((change) => change.path === 'synthesis'))
+    } finally {
+      database.close()
+    }
+  })
 })

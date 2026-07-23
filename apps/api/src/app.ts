@@ -66,6 +66,7 @@ import {
   collectBrandProfileValidationIssues,
   createBrandProfile,
 } from './brand-profile/brand-profile-service.js'
+import { diffBrandProfiles } from './brand-profile/brand-profile-diff.js'
 import { BrandProfileRepository } from './brand-profile/brand-profile-repository.js'
 import { assertCampaignVoiceAllowed } from './brand-profile/campaign-voice-gate.js'
 import { ContentStudioRepository } from './content-studio/content-studio-repository.js'
@@ -1007,6 +1008,60 @@ export function createApp(options: CreateAppOptions = {}) {
     if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
     const profile = await brandProfileRepository.getByBrandId(userId, brand.id)
     return c.json({ profile })
+  })
+
+  app.get('/api/brands/:id/profile/versions', async (c) => {
+    if (!repository || !brandProfileRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const versions = await brandProfileRepository.listVersions(userId, brand.id)
+    return c.json({ versions })
+  })
+
+  app.get('/api/brands/:id/profile/versions/:version', async (c) => {
+    if (!repository || !brandProfileRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const version = Number(c.req.param('version'))
+    if (!Number.isInteger(version) || version < 1) {
+      throw new ApiRouteError(400, 'INVALID_VERSION', 'Versão inválida.')
+    }
+    const profile = await brandProfileRepository.getVersion(userId, brand.id, version)
+    if (!profile) {
+      throw new ApiRouteError(404, 'BRAND_PROFILE_VERSION_NOT_FOUND', 'Versão do perfil não encontrada.')
+    }
+    return c.json({ profile })
+  })
+
+  app.get('/api/brands/:id/profile/diff', async (c) => {
+    if (!repository || !brandProfileRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const fromRaw = Number(c.req.query('from'))
+    const toRaw = Number(c.req.query('to'))
+    if (!Number.isInteger(fromRaw) || fromRaw < 1 || !Number.isInteger(toRaw) || toRaw < 1) {
+      throw new ApiRouteError(
+        400,
+        'INVALID_VERSION_RANGE',
+        'Informe from e to como versões inteiras >= 1.',
+      )
+    }
+    const fromProfile = await brandProfileRepository.getVersion(userId, brand.id, fromRaw)
+    const toProfile = await brandProfileRepository.getVersion(userId, brand.id, toRaw)
+    if (!fromProfile || !toProfile) {
+      throw new ApiRouteError(404, 'BRAND_PROFILE_VERSION_NOT_FOUND', 'Uma das versões do perfil não foi encontrada.')
+    }
+    return c.json({ diff: diffBrandProfiles(fromProfile, toProfile) })
   })
 
   app.put('/api/brands/:id/profile', upsertBrandProfile)

@@ -19,6 +19,12 @@ export const identityCopy = {
     blockPositioning: 'Posicionamento',
     blockVoice: 'Voz',
     blockEvidence: 'Evidências e limites',
+    historyTitle: 'Histórico de versões',
+    historyEmpty: 'Salve uma nova versão para começar o histórico.',
+    historyLoad: 'Ver histórico',
+    historyDiff: 'Diff vs atual',
+    historyCurrent: 'atual',
+    historyNoChanges: 'Sem mudanças entre essas versões.',
   },
   metaConnect: {
     title: 'Meta Connect',

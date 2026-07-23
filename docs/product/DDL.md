@@ -89,3 +89,16 @@ Adiciona coluna `lifecycle` em `campaigns` para o ciclo de performance Forma
 ### Índices
 
 - `campaigns(lifecycle)`
+
+## Version 12 — Brand Profile version history
+
+Arquiva snapshots anteriores em `brand_profile_versions` quando `version` sobe
+(overwrite em `brand_profiles` continua sendo a linha “current”).
+
+| Tabela | Papel |
+| --- | --- |
+| `brand_profile_versions` | Snapshot por `(brand_id, version)` |
+
+### Índices
+
+- `brand_profile_versions(brand_id, version DESC)`

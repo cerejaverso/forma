@@ -489,6 +489,38 @@ export const marketingApi = {
     return value.profile
   },
 
+  async listBrandProfileVersions(brandId: string) {
+    const value = await request<{
+      versions: Array<{
+        brandId: string
+        version: number
+        status: BrandProfile['status']
+        archivedAt: string
+        current: boolean
+      }>
+    }>(`/api/brands/${brandId}/profile/versions`)
+    return value.versions
+  },
+
+  async getBrandProfileVersion(brandId: string, version: number) {
+    const value = await request<{ profile: BrandProfile }>(
+      `/api/brands/${brandId}/profile/versions/${version}`,
+    )
+    return value.profile
+  },
+
+  async brandProfileDiff(brandId: string, from: number, to: number) {
+    const params = new URLSearchParams({ from: String(from), to: String(to) })
+    const value = await request<{
+      diff: {
+        fromVersion: number
+        toVersion: number
+        changes: Array<{ path: string; before: string | null; after: string | null }>
+      }
+    }>(`/api/brands/${brandId}/profile/diff?${params}`)
+    return value.diff
+  },
+
   async metaConnection(brandId: string) {
     try {
       const value = await request<{ connection: MetaConnection }>(`/api/brands/${brandId}/meta/connection`)

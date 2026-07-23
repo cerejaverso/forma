@@ -8,6 +8,7 @@ import type {
 import type { IdentityMarketingClient } from './identityApi'
 import { identityCopy } from './copy'
 import { fixtureBrandProfile } from './fixtures'
+import { marketingApi, toMessage } from '../api'
 
 type Props = {
   brandId: string
@@ -222,6 +223,14 @@ export function BrandProfilePanel({ brandId, client, initial = null }: Props) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [versions, setVersions] = useState<Array<{
+    version: number
+    status: BrandProfile['status']
+    archivedAt: string
+    current: boolean
+  }>>([])
+  const [diffLines, setDiffLines] = useState<Array<{ path: string; before: string | null; after: string | null }>>([])
+  const [historyBusy, setHistoryBusy] = useState(false)
   const copy = identityCopy.brandProfile
   const isMock = client.mode === 'memory'
 
@@ -302,6 +311,39 @@ export function BrandProfilePanel({ brandId, client, initial = null }: Props) {
       setError(err instanceof Error ? err.message : 'Validação rejeitada — complete evidências e exemplos de voz.')
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function loadHistory() {
+    if (isMock) {
+      setMessage('Histórico de versões disponível na API HTTP (não no workbench mock).')
+      return
+    }
+    setHistoryBusy(true)
+    setError(null)
+    try {
+      const next = await marketingApi.listBrandProfileVersions(brandId)
+      setVersions(next)
+      if (next.length === 0) setMessage(copy.historyEmpty)
+    } catch (err) {
+      setError(toMessage(err))
+    } finally {
+      setHistoryBusy(false)
+    }
+  }
+
+  async function showDiff(fromVersion: number) {
+    if (!profile || isMock) return
+    setHistoryBusy(true)
+    setError(null)
+    try {
+      const diff = await marketingApi.brandProfileDiff(brandId, fromVersion, profile.version)
+      setDiffLines(diff.changes)
+      if (diff.changes.length === 0) setMessage(copy.historyNoChanges)
+    } catch (err) {
+      setError(toMessage(err))
+    } finally {
+      setHistoryBusy(false)
     }
   }
 
@@ -477,8 +519,53 @@ export function BrandProfilePanel({ brandId, client, initial = null }: Props) {
           <button type="button" className="mk-button mk-button--secondary" onClick={() => void onValidate()} disabled={busy || !profile}>
             {copy.validateCta}
           </button>
+          {!isMock ? (
+            <button type="button" className="mk-button mk-button--quiet" onClick={() => void loadHistory()} disabled={busy || historyBusy}>
+              {copy.historyLoad}
+            </button>
+          ) : null}
         </div>
       </form>
+
+      {!isMock && versions.length > 0 ? (
+        <div className="mk-stack" style={{ marginTop: '1.5rem' }}>
+          <p className="mk-eyebrow">{copy.historyTitle}</p>
+          <ul className="mk-stack" style={{ listStyle: 'none', padding: 0 }}>
+            {versions.map((item) => (
+              <li key={item.version} className="mk-page-actions" style={{ justifyContent: 'space-between' }}>
+                <span>
+                  v{item.version} · {item.status}
+                  {item.current ? ` · ${copy.historyCurrent}` : null}
+                  <small className="mk-muted"> · {new Date(item.archivedAt).toLocaleString('pt-BR')}</small>
+                </span>
+                {!item.current && profile ? (
+                  <button
+                    type="button"
+                    className="mk-button mk-button--quiet"
+                    disabled={historyBusy}
+                    onClick={() => void showDiff(item.version)}
+                  >
+                    {copy.historyDiff}
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {diffLines.length > 0 ? (
+            <ul className="mk-stack" style={{ listStyle: 'none', padding: 0 }}>
+              {diffLines.map((change) => (
+                <li key={change.path} className="mk-muted">
+                  <strong>{change.path}</strong>
+                  {': '}
+                  <span>{change.before ?? '∅'}</span>
+                  {' → '}
+                  <span>{change.after ?? '∅'}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
 
       {error ? <p role="alert" className="mk-field__error">{error}</p> : null}
       {message ? <p role="status">{message}</p> : null}

@@ -6,6 +6,13 @@ export {
   mergeBrandProfileEvidence,
   nextBrandProfileVersion,
 } from '../brand-profile/brand-profile-service.js'
+export { diffBrandProfiles } from '../brand-profile/brand-profile-diff.js'
+export type {
+  BrandProfileDiff,
+  BrandProfileFieldChange,
+} from '../brand-profile/brand-profile-diff.js'
+export { BrandProfileRepository } from '../brand-profile/brand-profile-repository.js'
+export type { BrandProfileVersionSummary } from '../brand-profile/brand-profile-repository.js'
 
 export { assertCampaignVoiceAllowed } from '../brand-profile/campaign-voice-gate.js'
 export type {

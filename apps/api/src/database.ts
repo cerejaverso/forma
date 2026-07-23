@@ -396,6 +396,23 @@ const migrations: Migration[] = [
         ON campaigns(lifecycle)`,
     ],
   },
+  {
+    version: 12,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS brand_profile_versions (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('provisional', 'validated')),
+        profile_json TEXT NOT NULL,
+        archived_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE,
+        UNIQUE (brand_id, version)
+      )`,
+      `CREATE INDEX IF NOT EXISTS brand_profile_versions_brand_idx
+        ON brand_profile_versions(brand_id, version DESC)`,
+    ],
+  },
 ]
 
 export type Database = Client
