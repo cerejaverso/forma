@@ -7,7 +7,9 @@ import type { AdLibraryCoverage } from '@forma/contracts'
 export type {
   BrandProfile,
   BrandProfileDraft,
+  BrandProfileEvidenceKind,
   BrandProfileEvidenceSample,
+  BrandProfileExample,
   BrandProfileStatus,
   BrandProfileValidationIssue,
   CompetitorAdSnapshot,
