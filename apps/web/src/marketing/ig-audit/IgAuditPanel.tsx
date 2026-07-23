@@ -127,6 +127,20 @@ export function IgAuditPanel({ brandId }: Props) {
     }
   }
 
+  async function onSeedFromGraph() {
+    setBusy(true)
+    setError(null)
+    try {
+      const created = await marketingApi.seedIgAuditFromGraph(brandId)
+      setAudits((current) => [created, ...current])
+      selectAudit(created)
+    } catch (err) {
+      setError(toMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function saveScores(complete: boolean) {
     if (!selected) return
     const items = buildScoreItems(scores)
@@ -179,7 +193,16 @@ export function IgAuditPanel({ brandId }: Props) {
           <button type="submit" className="mk-button mk-button--primary" disabled={busy}>
             {copy.createCta}
           </button>
+          <button
+            type="button"
+            className="mk-button mk-button--secondary"
+            disabled={busy}
+            onClick={() => void onSeedFromGraph()}
+          >
+            {copy.seedGraphCta}
+          </button>
         </div>
+        <p className="mk-muted">{copy.seedGraphHint}</p>
       </form>
 
       {error ? <p role="alert" className="mk-field__error">{error}</p> : null}

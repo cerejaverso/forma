@@ -15,6 +15,7 @@ import { createGraphAdsLibraryClient } from './meta/graph-ads-library-client.js'
 import { createGraphBusinessDiscoveryClient } from './meta/business-discovery-client.js'
 import { createGraphIgInsightsClient } from './meta/ig-insights-client.js'
 import { createGraphInsightsClient } from './meta/graph-insights-client.js'
+import { createGraphIgProfileClient } from './ig-audit/graph-ig-profile-client.js'
 
 function readInteger(name: string, fallback: number, minimum: number, maximum: number) {
   const rawValue = process.env[name]
@@ -118,6 +119,7 @@ async function main() {
     igInsightsClient: createGraphIgInsightsClient(),
     businessDiscoveryClient: createGraphBusinessDiscoveryClient(),
     adsLibraryClient: createGraphAdsLibraryClient(),
+    igProfileClient: createGraphIgProfileClient(),
     allowedOrigins: readAllowedOrigins(production),
     production,
     generationRateLimit: {

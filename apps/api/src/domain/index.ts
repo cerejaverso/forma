@@ -71,6 +71,18 @@ export { IgAuditRepository } from '../ig-audit/ig-audit-repository.js'
 
 export { registerIgAuditRoutes } from '../ig-audit/register-routes.js'
 export type { IgAuditRouteDeps } from '../ig-audit/register-routes.js'
+export {
+  createGraphIgProfileClient,
+  FakeGraphIgProfileClient,
+} from '../ig-audit/graph-ig-profile-client.js'
+export type {
+  GraphIgProfileClient,
+  GraphIgProfileSnapshot,
+} from '../ig-audit/graph-ig-profile-client.js'
+export {
+  seedIgAuditScoresFromGraph,
+  buildGraphSeedNotes,
+} from '../ig-audit/seed-ig-audit-from-graph.js'
 
 export {
   createPersonaMap,

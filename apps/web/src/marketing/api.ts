@@ -792,6 +792,14 @@ export const marketingApi = {
     return value.audit
   },
 
+  async seedIgAuditFromGraph(brandId: string) {
+    const value = await request<{ audit: IgAudit }>(`/api/brands/${brandId}/ig-audits/from-graph`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
+    return value.audit
+  },
+
   async getIgAudit(brandId: string, auditId: string) {
     const value = await request<{ audit: IgAudit }>(`/api/brands/${brandId}/ig-audits/${auditId}`)
     return value.audit

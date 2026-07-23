@@ -3,7 +3,7 @@ import { z } from 'zod'
 const identifierSchema = z.string().trim().min(1).max(128)
 const isoDateTimeSchema = z.string().datetime({ offset: true })
 
-/** Manual Instagram profile audit dimensions (Wave 3.0 — no Graph auto). */
+/** Instagram profile audit dimensions (manual + Graph-seeded draft). */
 export const igAuditDimensionSchema = z.enum([
   'bio',
   'grid',

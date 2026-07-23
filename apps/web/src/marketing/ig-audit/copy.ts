@@ -2,10 +2,14 @@ import type { IgAuditDimension, IgAuditStatus } from '@forma/contracts'
 
 export const igAuditCopy = {
   eyebrow: 'Auditoria IG',
-  title: 'Checklist manual do Instagram',
-  lede: 'Avalie o perfil à mão — sem Graph automático. Crie um rascunho, pontue e complete quando estiver pronto.',
-  empty: 'Nenhuma auditoria ainda. Crie um rascunho para começar.',
+  title: 'Checklist do Instagram',
+  lede:
+    'Avalie o perfil em 8 dimensões. Pode começar à mão ou semear um rascunho com heurísticas do Graph (sempre revise — não é veredito automático).',
+  empty: 'Nenhuma auditoria ainda. Crie um rascunho ou semeie pelo Graph.',
   createCta: 'Novo rascunho',
+  seedGraphCta: 'Semear com Graph',
+  seedGraphHint:
+    'Usa bio, foto, website e mídia recente da conta conectada. highlights e voz ficam para você.',
   reloadCta: 'Atualizar lista',
   saveCta: 'Salvar scores',
   completeCta: 'Marcar como concluída',

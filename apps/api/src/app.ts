@@ -75,6 +75,7 @@ import type { AdsLibraryClient } from './meta/ads-library-client.js'
 import { registerAdsLibraryRoutes } from './meta/register-ads-library-routes.js'
 import { IgAuditRepository } from './ig-audit/ig-audit-repository.js'
 import { registerIgAuditRoutes } from './ig-audit/register-routes.js'
+import type { GraphIgProfileClient } from './ig-audit/graph-ig-profile-client.js'
 import { registerCampaignLifecycleRoutes } from './campaign-lifecycle-routes.js'
 import {
   CreativeServiceError,
@@ -170,6 +171,8 @@ export type CreateAppOptions = {
   igInsightsClient?: IgInsightsClient
   /** Injectable Business Discovery client (public @ benchmark). */
   businessDiscoveryClient?: BusinessDiscoveryClient
+  /** Injectable owned IG profile client for Graph-seeded audits. */
+  igProfileClient?: GraphIgProfileClient
   metaOAuthSessionStore?: MetaOAuthSessionStore
   allowedOrigins?: string[] | '*'
   production?: boolean
@@ -704,6 +707,7 @@ export function createApp(options: CreateAppOptions = {}) {
   const insightsClient = options.insightsClient
   const igInsightsClient = options.igInsightsClient
   const businessDiscoveryClient = options.businessDiscoveryClient
+  const igProfileClient = options.igProfileClient
   const metaOAuthSessionStore = options.metaOAuthSessionStore ?? new MetaOAuthSessionStore()
   const creativeService = options.imageService && repository && assetStore
     ? createCampaignCreativeService({
@@ -2153,6 +2157,8 @@ export function createApp(options: CreateAppOptions = {}) {
       repository,
       igAudits: igAuditRepository,
       getUserId: (c) => currentSession(c).user.id,
+      metaConnectRepository,
+      igProfileClient,
     })
   }
 
