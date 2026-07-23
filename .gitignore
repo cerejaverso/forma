@@ -1,8 +1,42 @@
-node_modules
-dist
-.DS_Store
-*.local
+# Dependencies
+node_modules/
+
+# Builds
+dist/
+build/
+coverage/
 *.tsbuildinfo
+
+# Env / secrets
 .env
 .env.*
 !.env.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json.example
+
+# Logs / caches
+*.log
+npm-debug.log*
+.pnpm-store/
+.turbo/
+.vite/
+.cache/
+.tmp/
+tmp/
+
+# Local overrides
+*.local
+
+# Agent / Cursor worktrees (if created inside the repo)
+.worktrees/
+.cursor/worktrees/
+image-studio-wt-*/
+*-wt-0*/
