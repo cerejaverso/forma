@@ -122,6 +122,13 @@ export {
 } from '../meta/graph-asset-discovery.js'
 
 export { MetaConnectRepository } from '../meta/meta-connect-repository.js'
+export type { MetaConnectRepositoryOptions } from '../meta/meta-connect-repository.js'
+export {
+  encryptMetaAccessToken,
+  decryptMetaAccessToken,
+  isEncryptedMetaAccessToken,
+  META_TOKEN_CIPHER_PREFIX,
+} from '../meta/token-crypto.js'
 
 export { MetaInsightsRepository } from '../meta/meta-insights-repository.js'
 export type { ListInsightsFilters } from '../meta/meta-insights-repository.js'

@@ -71,12 +71,13 @@ async function main() {
   })
   await migrateDatabase(database)
 
+  const authSecret = resolveAuthSecret({
+    configuredSecret: process.env.AUTH_SECRET,
+    nodeEnv: process.env.NODE_ENV,
+  })
   const authService = new AuthService({
     database,
-    secret: resolveAuthSecret({
-      configuredSecret: process.env.AUTH_SECRET,
-      nodeEnv: process.env.NODE_ENV,
-    }),
+    secret: authSecret,
   })
 
   const openAIClient = process.env.OPENAI_API_KEY
@@ -115,6 +116,8 @@ async function main() {
     campaignService,
     brandResearchService,
     logoDescribeService,
+    metaTokenEncryptionKey:
+      process.env.META_TOKEN_ENCRYPTION_KEY?.trim() || authSecret,
     insightsClient: createGraphInsightsClient(),
     igInsightsClient: createGraphIgInsightsClient(),
     businessDiscoveryClient: createGraphBusinessDiscoveryClient(),

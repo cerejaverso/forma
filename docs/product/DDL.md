@@ -10,7 +10,7 @@ Introduz armazenamento para Brand Profile e Meta Connect (sem rotas HTTP nesta w
 | --- | --- | --- |
 | `brand_profiles` | Um perfil por `brand_id` (`UNIQUE`) | `BrandProfile` → `profile_json` |
 | `meta_connections` | Ligação OAuth brand ↔ user (status + scopes/assets) | scopes/assets em JSON |
-| `meta_tokens` | Token da conexão (`connection_id` PK) | plain local; encrypt-at-rest depois |
+| `meta_tokens` | Token da conexão (`connection_id` PK) | AES-256-GCM at rest (`enc:v1:…`; plaintext legado ainda lê) |
 | `competitor_ads` | Snapshots Ad Library / assisted import | `CompetitorAdSnapshot` → `snapshot_json` |
 | `meta_insight_rows` | Linhas Insights owned (Marketing/IG) | `MetaInsightRow` → `row_json` |
 

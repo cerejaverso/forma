@@ -158,6 +158,8 @@ export type CreateAppOptions = {
   repository?: DomainRepository
   brandProfileRepository?: BrandProfileRepository
   metaConnectRepository?: MetaConnectRepository
+  /** AES key material for meta_tokens at rest (defaults to AUTH_SECRET / META_TOKEN_ENCRYPTION_KEY). */
+  metaTokenEncryptionKey?: string
   metaInsightsRepository?: MetaInsightsRepository
   competitorAdsRepository?: CompetitorAdsRepository
   businessDiscoveryRepository?: BusinessDiscoveryRepository
@@ -692,7 +694,14 @@ export function createApp(options: CreateAppOptions = {}) {
     ?? (options.database ? new BrandProfileRepository(options.database) : undefined)
   const assetStore = options.assetStore ?? (options.database ? new TursoBlobAssetStore(options.database) : undefined)
   const metaConnectRepository = options.metaConnectRepository
-    ?? (options.database ? new MetaConnectRepository(options.database) : undefined)
+    ?? (options.database
+      ? new MetaConnectRepository(options.database, {
+          encryptionKey: options.metaTokenEncryptionKey
+            ?? process.env.META_TOKEN_ENCRYPTION_KEY
+            ?? process.env.AUTH_SECRET
+            ?? null,
+        })
+      : undefined)
   const metaInsightsRepository = options.metaInsightsRepository
     ?? (options.database ? new MetaInsightsRepository(options.database) : undefined)
   const competitorAdsRepository = options.competitorAdsRepository

@@ -8,6 +8,10 @@ import {
 import type { Row } from '@libsql/client'
 import type { Database } from '../database.js'
 import { parseJson, rowNullableString, rowString } from '../database.js'
+import {
+  decryptMetaAccessToken,
+  encryptMetaAccessToken,
+} from './token-crypto.js'
 import type { MetaTokenStore, StoredMetaToken } from './token-store.js'
 
 function scopesFromJson(raw: string): MetaConnectScope[] {
@@ -46,15 +50,23 @@ function assertSafeToken(token: StoredMetaToken): StoredMetaToken {
   }
 }
 
+export type MetaConnectRepositoryOptions = {
+  /** When set, access_token is AES-GCM encrypted at rest. */
+  encryptionKey?: string | null
+}
+
 /**
  * Persists Meta connections + tokens. Implements MetaTokenStore for domain helpers.
  * Never returns access_token from connection serializers — use get()/save()/delete() only.
  */
 export class MetaConnectRepository implements MetaTokenStore {
   readonly #database: Database
+  readonly #encryptionKey: string | null
 
-  constructor(database: Database) {
+  constructor(database: Database, options: MetaConnectRepositoryOptions = {}) {
     this.#database = database
+    const key = options.encryptionKey?.trim()
+    this.#encryptionKey = key || null
   }
 
   async saveConnection(connection: MetaConnection): Promise<void> {
@@ -117,6 +129,9 @@ export class MetaConnectRepository implements MetaTokenStore {
 
   async save(token: StoredMetaToken): Promise<void> {
     const safe = assertSafeToken(token)
+    const accessToken = this.#encryptionKey
+      ? encryptMetaAccessToken(safe.accessToken, this.#encryptionKey)
+      : safe.accessToken
     const updatedAt = new Date().toISOString()
     await this.#database.execute({
       sql: `INSERT INTO meta_tokens (
@@ -129,7 +144,7 @@ export class MetaConnectRepository implements MetaTokenStore {
         updated_at = excluded.updated_at`,
       args: [
         safe.connectionId,
-        safe.accessToken,
+        accessToken,
         safe.tokenType,
         safe.expiresAt,
         updatedAt,
@@ -148,9 +163,13 @@ export class MetaConnectRepository implements MetaTokenStore {
     if (tokenType !== 'user' && tokenType !== 'long_lived' && tokenType !== 'system') {
       return null
     }
+    const stored = rowString(row, 'access_token')
+    const accessToken = this.#encryptionKey
+      ? decryptMetaAccessToken(stored, this.#encryptionKey)
+      : stored
     return {
       connectionId: rowString(row, 'connection_id'),
-      accessToken: rowString(row, 'access_token'),
+      accessToken,
       tokenType,
       expiresAt: rowNullableString(row, 'expires_at'),
     }
