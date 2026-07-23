@@ -90,6 +90,24 @@ export class MetaInsightsRepository {
     await this.saveRows(rows)
   }
 
+  /** Replace only Instagram organic rows (`external_id` starts with `ig:`) in a window. */
+  async replaceIgOrganicForDateRange(
+    connectionId: string,
+    dateStart: string,
+    dateStop: string,
+    rows: MetaInsightRow[],
+  ): Promise<void> {
+    await this.#database.execute({
+      sql: `DELETE FROM meta_insight_rows
+        WHERE connection_id = ?
+          AND date_start >= ?
+          AND date_stop <= ?
+          AND external_id LIKE 'ig:%'`,
+      args: [connectionId, dateStart, dateStop],
+    })
+    await this.saveRows(rows)
+  }
+
   async listByConnection(
     connectionId: string,
     filters: ListInsightsFilters = {},

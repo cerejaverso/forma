@@ -56,6 +56,10 @@ export type IdentityMarketingClient = {
     brandId: string,
     input: { dateStart: string; dateStop: string; level?: 'account' | 'campaign' | 'adset' | 'ad' },
   ): Promise<MetaInsightSyncResult>
+  syncIgInsights(
+    brandId: string,
+    input: { dateStart: string; dateStop: string },
+  ): Promise<MetaInsightSyncResult>
   importAssistedAd(snapshot: CompetitorAdSnapshot): Promise<CompetitorAdSnapshot>
   listCompetitorAds(brandId: string): Promise<CompetitorAdSnapshot[]>
   searchAdsLibrary(
@@ -184,6 +188,9 @@ export function createHttpIdentityClient(): IdentityMarketingClient {
     },
     async syncOwnedInsights(brandId, input) {
       return marketingApi.syncMetaInsights(brandId, input)
+    },
+    async syncIgInsights(brandId, input) {
+      return marketingApi.syncIgInsights(brandId, input)
     },
     async importAssistedAd(snapshot) {
       assertNoCompetitorPerformanceClaims(snapshot)
@@ -326,6 +333,25 @@ export function createInMemoryIdentityClient(): IdentityMarketingClient {
             : row.level,
         })),
         warnings: [],
+      }
+      insights.set(brandId, next)
+      return next
+    },
+    async syncIgInsights(brandId, input) {
+      const base = fixtureOwnedInsights(brandId)
+      const next: MetaInsightSyncResult = {
+        ...base,
+        syncedAt: new Date().toISOString(),
+        rows: base.rows.map((row) => ({
+          ...row,
+          level: 'account' as const,
+          externalId: `ig:mock:${input.dateStart}`,
+          dateStart: input.dateStart,
+          dateStop: input.dateStop,
+          spend: undefined,
+          clicks: undefined,
+        })),
+        warnings: ['Mock IG organic sync — sem chamada à Graph.'],
       }
       insights.set(brandId, next)
       return next

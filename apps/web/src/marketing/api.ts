@@ -593,6 +593,17 @@ export const marketingApi = {
     return value
   },
 
+  async syncIgInsights(
+    brandId: string,
+    input: { dateStart: string; dateStop: string },
+  ) {
+    const value = await request<MetaInsightSyncResult>(`/api/brands/${brandId}/meta/ig-insights/sync`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return value
+  },
+
   async listCompetitorAds(brandId: string) {
     const value = await request<{ ads: CompetitorAdSnapshot[] }>(`/api/brands/${brandId}/meta/competitor-ads`)
     return value.ads

@@ -137,6 +137,17 @@ export {
 } from '../meta/insights-sync.js'
 export type { InsightsClient, InsightsFetchInput, SyncOwnedInsightsInput } from '../meta/insights-sync.js'
 export { createGraphInsightsClient } from '../meta/graph-insights-client.js'
+export {
+  createGraphIgInsightsClient,
+  FakeIgInsightsClient,
+  syncOwnedIgInsights,
+} from '../meta/ig-insights-client.js'
+export type {
+  IgInsightDay,
+  IgInsightsClient,
+  IgInsightsFetchInput,
+  SyncOwnedIgInsightsInput,
+} from '../meta/ig-insights-client.js'
 
 export {
   buildFormaCreativeUtm,

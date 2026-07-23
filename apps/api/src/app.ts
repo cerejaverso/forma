@@ -122,6 +122,10 @@ import {
   syncOwnedInsights,
   type InsightsClient,
 } from './meta/insights-sync.js'
+import {
+  syncOwnedIgInsights,
+  type IgInsightsClient,
+} from './meta/ig-insights-client.js'
 import { MetaOAuthSessionStore } from './meta/oauth-session-store.js'
 import { consumeOAuthState, createOAuthState } from './meta/oauth-state.js'
 import { META_CONNECT_DEFAULT_SCOPES, assertReadOnlyScopes } from './meta/scopes.js'
@@ -156,6 +160,8 @@ export type CreateAppOptions = {
   igAuditRepository?: IgAuditRepository
   /** Injectable Insights client — use FakeInsightsClient in tests; never hit real Meta network. */
   insightsClient?: InsightsClient
+  /** Injectable Instagram organic Insights client. */
+  igInsightsClient?: IgInsightsClient
   metaOAuthSessionStore?: MetaOAuthSessionStore
   allowedOrigins?: string[] | '*'
   production?: boolean
@@ -682,6 +688,7 @@ export function createApp(options: CreateAppOptions = {}) {
   const igAuditRepository = options.igAuditRepository
     ?? (options.database ? new IgAuditRepository(options.database) : undefined)
   const insightsClient = options.insightsClient
+  const igInsightsClient = options.igInsightsClient
   const metaOAuthSessionStore = options.metaOAuthSessionStore ?? new MetaOAuthSessionStore()
   const creativeService = options.imageService && repository && assetStore
     ? createCampaignCreativeService({
@@ -1794,6 +1801,83 @@ export function createApp(options: CreateAppOptions = {}) {
     // Defense-in-depth: never persist competitor / non-owned scopes.
     const ownedRows = result.rows.filter((row) => row.accountScope === 'owned')
     await metaInsightsRepository.replaceForDateRange(
+      connection.id,
+      body.dateStart,
+      body.dateStop,
+      ownedRows,
+    )
+
+    return c.json(serializeMetaInsightSyncResult({
+      ...result,
+      rows: ownedRows,
+    }))
+  })
+
+  app.post('/api/brands/:id/meta/ig-insights/sync', async (c) => {
+    if (!repository || !metaConnectRepository || !metaInsightsRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    if (!igInsightsClient) {
+      throw new ApiRouteError(
+        503,
+        'META_IG_INSIGHTS_CLIENT_NOT_CONFIGURED',
+        'Cliente de Instagram Insights não está configurado.',
+      )
+    }
+
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const body = await parseJson(c, metaInsightsSyncRequestSchema.pick({ dateStart: true, dateStop: true }))
+
+    const connection = await metaConnectRepository.getConnectionForBrand(brand.id)
+    if (!connection || connection.brandId !== brand.id) {
+      throw new ApiRouteError(404, 'META_CONNECTION_NOT_FOUND', 'Nenhuma conexão Meta para esta marca.')
+    }
+    if (connection.userId !== userId) {
+      throw new ApiRouteError(403, 'FORBIDDEN', 'Conexão Meta não pertence a este usuário.')
+    }
+    if (connection.status !== 'connected') {
+      throw new ApiRouteError(
+        403,
+        'META_CONNECTION_NOT_READY',
+        'A conexão Meta precisa estar connected para sincronizar insights do Instagram.',
+      )
+    }
+
+    const igUserId = connection.assets.igUserId?.trim()
+    if (!igUserId) {
+      throw new ApiRouteError(
+        400,
+        'META_IG_USER_REQUIRED',
+        'Conecte um Instagram Business na conexão Meta para sincronizar insights orgânicos.',
+      )
+    }
+
+    const token = await metaConnectRepository.get(connection.id)
+    if (!token?.accessToken) {
+      throw new ApiRouteError(
+        403,
+        'META_TOKEN_MISSING',
+        'Token Meta ausente. Reconecte a conta.',
+      )
+    }
+
+    const syncedAt = new Date().toISOString()
+    const result = await syncOwnedIgInsights({
+      client: igInsightsClient,
+      connectionId: connection.id,
+      igUserId,
+      accessToken: token.accessToken,
+      dateStart: body.dateStart,
+      dateStop: body.dateStop,
+      syncedAt,
+      idFactory: (index) => `ig_ins_${randomUUID().replaceAll('-', '').slice(0, 24)}_${index}`,
+    })
+
+    const ownedRows = result.rows.filter((row) => row.accountScope === 'owned')
+    await metaInsightsRepository.replaceIgOrganicForDateRange(
       connection.id,
       body.dateStart,
       body.dateStop,

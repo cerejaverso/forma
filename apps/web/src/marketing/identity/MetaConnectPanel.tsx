@@ -199,6 +199,20 @@ export function MetaConnectPanel({
     }
   }
 
+  async function syncIgInsights() {
+    setSyncing(true)
+    setError(null)
+    try {
+      const range = ownedInsightsDateRange(30)
+      const next = await client.syncIgInsights(brandId, range)
+      setInsights(next)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao sincronizar insights orgânicos do Instagram.')
+    } finally {
+      setSyncing(false)
+    }
+  }
+
   const row = insights?.rows[0]
   const warnings = insights?.warnings ?? []
   const isConnected = connection?.status === 'connected'
@@ -234,14 +248,24 @@ export function MetaConnectPanel({
           {isMock ? copy.connectCtaMock : copy.connectCta}
         </button>
         {isConnected ? (
-          <button
-            type="button"
-            className="mk-button mk-button--secondary"
-            onClick={() => void syncInsights()}
-            disabled={actionsBusy}
-          >
-            {syncing ? copy.syncInsightsBusy : isMock ? copy.syncInsightsCtaMock : copy.syncInsightsCta}
-          </button>
+          <>
+            <button
+              type="button"
+              className="mk-button mk-button--secondary"
+              onClick={() => void syncInsights()}
+              disabled={actionsBusy}
+            >
+              {syncing ? copy.syncInsightsBusy : isMock ? copy.syncInsightsCtaMock : copy.syncInsightsCta}
+            </button>
+            <button
+              type="button"
+              className="mk-button mk-button--secondary"
+              onClick={() => void syncIgInsights()}
+              disabled={actionsBusy}
+            >
+              {syncing ? copy.syncIgInsightsBusy : isMock ? copy.syncIgInsightsCtaMock : copy.syncIgInsightsCta}
+            </button>
+          </>
         ) : null}
         {canDisconnect && !isMock ? (
           <button type="button" className="mk-button mk-button--quiet" onClick={() => void disconnect()} disabled={actionsBusy}>
