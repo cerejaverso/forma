@@ -67,6 +67,11 @@ import {
   createBrandProfile,
 } from './brand-profile/brand-profile-service.js'
 import { BrandProfileRepository } from './brand-profile/brand-profile-repository.js'
+import { assertCampaignVoiceAllowed } from './brand-profile/campaign-voice-gate.js'
+import { ContentStudioRepository } from './content-studio/content-studio-repository.js'
+import { registerContentStudioRoutes } from './content-studio/register-routes.js'
+import type { AdsLibraryClient } from './meta/ads-library-client.js'
+import { registerAdsLibraryRoutes } from './meta/register-ads-library-routes.js'
 import {
   CreativeServiceError,
   MAX_BULK_CREATIVE_CALLS,
@@ -133,6 +138,9 @@ export type CreateAppOptions = {
   metaConnectRepository?: MetaConnectRepository
   metaInsightsRepository?: MetaInsightsRepository
   competitorAdsRepository?: CompetitorAdsRepository
+  contentStudioRepository?: ContentStudioRepository
+  /** Injectable Ad Library client — FakeAdsLibraryClient in tests; never scrape. */
+  adsLibraryClient?: AdsLibraryClient
   /** Injectable Insights client — use FakeInsightsClient in tests; never hit real Meta network. */
   insightsClient?: InsightsClient
   metaOAuthSessionStore?: MetaOAuthSessionStore
@@ -625,6 +633,9 @@ export function createApp(options: CreateAppOptions = {}) {
     ?? (options.database ? new MetaInsightsRepository(options.database) : undefined)
   const competitorAdsRepository = options.competitorAdsRepository
     ?? (options.database ? new CompetitorAdsRepository(options.database) : undefined)
+  const contentStudioRepository = options.contentStudioRepository
+    ?? (options.database ? new ContentStudioRepository(options.database) : undefined)
+  const adsLibraryClient = options.adsLibraryClient
   const insightsClient = options.insightsClient
   const metaOAuthSessionStore = options.metaOAuthSessionStore ?? new MetaOAuthSessionStore()
   const creativeService = options.imageService && repository && assetStore
@@ -1772,6 +1783,42 @@ export function createApp(options: CreateAppOptions = {}) {
     return c.json({ deleted: true, id: adId })
   })
 
+  if (repository && contentStudioRepository) {
+    registerContentStudioRoutes(app, {
+      repository,
+      contentStudio: contentStudioRepository,
+      brandProfiles: brandProfileRepository,
+      getUserId: (c) => currentSession(c).user.id,
+    })
+  }
+
+  if (repository && competitorAdsRepository) {
+    registerAdsLibraryRoutes(app, {
+      adsLibraryClient,
+      competitorAdsRepository,
+      getUserId: (c) => {
+        try {
+          return currentSession(c).user.id
+        } catch {
+          return null
+        }
+      },
+      getBrandForUser: async (userId, brandId) => {
+        const brand = await repository.getBrand(userId, brandId)
+        return brand ? { id: brand.id } : null
+      },
+      getAccessToken: async ({ brandId, userId }) => {
+        if (!metaConnectRepository) return null
+        const connection = await metaConnectRepository.getConnectionForBrand(brandId)
+        if (!connection || connection.userId !== userId || connection.status !== 'connected') {
+          return null
+        }
+        const token = await metaConnectRepository.get(connection.id)
+        return token?.accessToken ?? null
+      },
+    })
+  }
+
   app.get('/api/brands/:id/assets', async (c) => {
     if (!repository || !assetStore) {
       throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
@@ -2007,6 +2054,17 @@ export function createApp(options: CreateAppOptions = {}) {
     const input = await parseJson(c, campaignCreateRequestSchema)
     const brand = await repository.getBrand(userId, input.brandId)
     if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const profile = brandProfileRepository
+      ? await brandProfileRepository.getByBrandId(userId, brand.id)
+      : null
+    const voiceGate = assertCampaignVoiceAllowed({
+      profile,
+      intent: input.voiceIntent ?? 'draft',
+      allowProvisionalVoice: input.allowProvisionalVoice,
+    })
+    if (!voiceGate.ok) {
+      throw new ApiRouteError(403, voiceGate.code.toUpperCase(), voiceGate.message)
+    }
     const requestedAssetIds = [...new Set([
       ...(input.assetIds ?? []),
       ...(input.resources ?? []).map((resource) => resource.assetId),

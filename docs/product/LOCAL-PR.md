@@ -20,8 +20,9 @@ Repo **local-only**. Trabalhar **direto em `main`** (sem merge circus).
 
 | ID | Workstream | Status |
 | --- | --- | --- |
-| 09 | Content Studio DDL migration 9 | WIP / conciliar |
-| 10 | Content Studio repo + register routes | WIP |
-| 12 | Ad Library search module | WIP |
-| 13 | Wire app.ts (gate + content studio + ads library) + commit | pendente |
+| 09 | Content Studio DDL migration 9 | ✅ |
+| 10 | Content Studio repo + register routes | ✅ |
+| 11 | Campaign voice gate | ✅ |
+| 12 | Ad Library search module | ✅ |
+| 13 | Wire app.ts + commit | ✅ |
 | 14+ | Wave 3 (auditoria IG, lifecycle measured, prompt coach, UI content) | depois |

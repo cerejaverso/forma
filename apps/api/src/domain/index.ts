@@ -27,6 +27,11 @@ export {
 } from '../content-studio/content-studio-service.js'
 export type { ContentVoiceProfile } from '../content-studio/content-studio-service.js'
 
+export { ContentStudioRepository } from '../content-studio/content-studio-repository.js'
+
+export { registerContentStudioRoutes } from '../content-studio/register-routes.js'
+export type { ContentStudioRouteDeps } from '../content-studio/register-routes.js'
+
 export {
   createPersonaMap,
   linkPersonaToResearchSegments,
@@ -107,7 +112,20 @@ export {
   HourlyRateLimiter,
   mapArchiveAdToSnapshot,
 } from '../meta/ads-library-client.js'
-export type { AdsArchiveLikeAd, RateLimitDecision } from '../meta/ads-library-client.js'
+export type {
+  AdsArchiveLikeAd,
+  AdsLibraryClient,
+  RateLimitDecision,
+} from '../meta/ads-library-client.js'
+
+export { searchAndImportAdsLibrary } from '../meta/ads-library-search.js'
+export type {
+  SearchAndImportAdsLibraryInput,
+  SearchAndImportAdsLibraryResult,
+} from '../meta/ads-library-search.js'
+
+export { registerAdsLibraryRoutes } from '../meta/register-ads-library-routes.js'
+export type { AdsLibraryRoutesDeps } from '../meta/register-ads-library-routes.js'
 
 export {
   importAssistedCompetitorAd,

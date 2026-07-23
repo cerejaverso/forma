@@ -1004,6 +1004,9 @@ export const campaignCreateRequestSchema = z.object({
       'Não repita recursos na campanha.',
     )
     .optional(),
+  /** Wave 1 voice gate: final copy requires validated profile or provisional opt-in. */
+  voiceIntent: z.enum(['draft', 'final']).default('draft'),
+  allowProvisionalVoice: z.boolean().optional(),
 }).strict().superRefine(validateCampaignAliases)
 
 export type CampaignCreateRequest = z.infer<typeof campaignCreateRequestSchema>
