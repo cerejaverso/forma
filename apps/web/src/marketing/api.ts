@@ -21,8 +21,6 @@ import type {
   CompetitorAdSnapshot,
   PersonaClaim,
   PersonaMap,
-  PromptCoachInput,
-  PromptCoachOutput,
   StoryScreen,
 } from '@forma/contracts'
 import type {
@@ -695,13 +693,6 @@ export const marketingApi = {
       },
     )
     return value.pieces
-  },
-
-  async coachPrompt(input: PromptCoachInput) {
-    return request<PromptCoachOutput>('/api/prompt-coach', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    })
   },
 
   async listIgAudits(brandId: string, status?: IgAuditStatus) {

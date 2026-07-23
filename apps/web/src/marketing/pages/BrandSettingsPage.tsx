@@ -11,7 +11,6 @@ import {
   Save,
   Search,
   Shapes,
-  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
@@ -22,7 +21,6 @@ import { isBrandApproved, researchStatusLabel } from '../brandHelpers'
 import { ContentStudioSection } from '../content-studio'
 import { prepareAsset } from '../files'
 import { IgAuditPanel } from '../ig-audit'
-import { PromptCoachPanel } from '../prompt-coach'
 import { Link, navigate } from '../routes'
 import { CHANNELS, type Asset, type BrandInput, type BrandResearchSnapshot } from '../types'
 import { Button, ChannelPicker, Field, InlineError, Input, PageHeader, Skeleton, Textarea, type Notify } from '../ui'
@@ -35,7 +33,6 @@ const tabs = [
   { id: 'canais', label: 'Canais', description: 'Operação e limites', icon: Radio },
   { id: 'conexoes', label: 'Meta & perfil', description: 'Identity e Meta Connect', icon: Link2 },
   { id: 'conteudo', label: 'Content Studio', description: 'Personas, bastidores e peças', icon: Clapperboard },
-  { id: 'prompt-coach', label: 'Prompt Coach', description: 'Refine briefing sem executar', icon: Sparkles },
   { id: 'ig-audit', label: 'Auditoria IG', description: 'Checklist manual do perfil', icon: ClipboardCheck },
 ] as const
 
@@ -103,7 +100,6 @@ function tabFromHash(): TabId {
   const hash = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : ''
   if (hash === 'conexoes' || hash === 'meta' || hash === 'identity') return 'conexoes'
   if (hash === 'conteudo' || hash === 'content-studio') return 'conteudo'
-  if (hash === 'prompt-coach' || hash === 'coach') return 'prompt-coach'
   if (hash === 'ig-audit' || hash === 'auditoria-ig') return 'ig-audit'
   return 'essencial'
 }
@@ -280,9 +276,8 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
 
   const identityTab = tab === 'conexoes'
   const contentStudioTab = tab === 'conteudo'
-  const promptCoachTab = tab === 'prompt-coach'
   const igAuditTab = tab === 'ig-audit'
-  const standaloneTab = identityTab || contentStudioTab || promptCoachTab || igAuditTab
+  const standaloneTab = identityTab || contentStudioTab || igAuditTab
 
   return (
     <div className="mk-page mk-brand-settings">
@@ -313,8 +308,6 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
                     window.history.replaceState(null, '', '#conexoes')
                   } else if (item.id === 'conteudo') {
                     window.history.replaceState(null, '', '#conteudo')
-                  } else if (item.id === 'prompt-coach') {
-                    window.history.replaceState(null, '', '#prompt-coach')
                   } else if (item.id === 'ig-audit') {
                     window.history.replaceState(null, '', '#ig-audit')
                   } else if (window.location.hash) {
@@ -350,10 +343,6 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
           ) : contentStudioTab ? (
             <section className="mk-brand-settings__panel mk-reveal" aria-label="Content Studio">
               <ContentStudioSection brandId={brandId} />
-            </section>
-          ) : promptCoachTab ? (
-            <section className="mk-brand-settings__panel mk-reveal" aria-label="Prompt Coach">
-              <PromptCoachPanel brandId={brandId} />
             </section>
           ) : igAuditTab ? (
             <section className="mk-brand-settings__panel mk-reveal" aria-label="Auditoria IG">

@@ -173,6 +173,4 @@ export {
 } from '../meta/scale-signals.js'
 
 export { coachPrompt } from '../prompt-coach/prompt-coach-service.js'
-
-export { registerPromptCoachRoutes } from '../prompt-coach/register-routes.js'
-export type { PromptCoachRouteDeps } from '../prompt-coach/register-routes.js'
+export { coachCreativeDirection } from '../prompt-coach/coach-creative-direction.js'

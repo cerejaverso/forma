@@ -43,7 +43,7 @@ Decisões travadas (2026-07-22):
 - Auditoria IG (manual na 3.0; automática via Graph na Wave 4).
 - Performance de campanha Forma: `draft | exported | published | measured`.
 - Loop measured → nova versão do Perfil (diff, sem overwrite silencioso).
-- Prompt Coach interno (melhora briefing; não executa a tarefa).
+- Prompt Coach interno (heurísticas no pipeline de criativos: valida voz/CTA e injeta diretrizes no prompt; sem UI nem execução própria).
 
 ## Wave 4 — Meta Connect + Ads Intel
 

@@ -74,7 +74,6 @@ import type { AdsLibraryClient } from './meta/ads-library-client.js'
 import { registerAdsLibraryRoutes } from './meta/register-ads-library-routes.js'
 import { IgAuditRepository } from './ig-audit/ig-audit-repository.js'
 import { registerIgAuditRoutes } from './ig-audit/register-routes.js'
-import { registerPromptCoachRoutes } from './prompt-coach/register-routes.js'
 import { registerCampaignLifecycleRoutes } from './campaign-lifecycle-routes.js'
 import {
   CreativeServiceError,
@@ -1834,16 +1833,6 @@ export function createApp(options: CreateAppOptions = {}) {
       getUserId: (c) => currentSession(c).user.id,
     })
   }
-
-  registerPromptCoachRoutes(app, {
-    getUserId: (c) => {
-      try {
-        return currentSession(c).user.id
-      } catch {
-        return null
-      }
-    },
-  })
 
   if (repository) {
     registerCampaignLifecycleRoutes(app, {

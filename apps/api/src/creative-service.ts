@@ -25,6 +25,7 @@ import type {
 } from './domain-repository.js'
 import { describeError } from './errors.js'
 import type { ImageGenerationService } from './image-service.js'
+import { coachCreativeDirection } from './prompt-coach/coach-creative-direction.js'
 
 export const MAX_BULK_CREATIVE_CALLS = 4
 
@@ -413,8 +414,10 @@ function buildPrompt(options: {
   preset: CampaignPlacementPreset
   instructions?: string
   willCompositeLogo: boolean
+  coachDirectives?: string[]
 }) {
   const { brand, bundle, post, preset } = options
+  const coachBlock = (options.coachDirectives ?? []).filter(Boolean)
   return [
     `Crie um criativo final para a marca ${brand.name}, no placement ${preset.label} (${preset.aspectRatio}).`,
     `Campanha: ${bundle.campaign.title}. Tema: ${bundle.campaign.theme}. Objetivo: ${post.objective}.`,
@@ -427,6 +430,9 @@ function buildPrompt(options: {
     brand.proofPoints ? `Provas permitidas: ${brand.proofPoints}.` : '',
     brand.guardrails ? `Restrições obrigatórias: ${brand.guardrails}.` : '',
     brand.forbiddenTerms.length > 0 ? `Não use estes termos: ${brand.forbiddenTerms.join(', ')}.` : '',
+    coachBlock.length
+      ? ['Diretrizes do Prompt Coach (interno — validação de briefing):', ...coachBlock.map((line) => `- ${line}`)].join('\n')
+      : '',
     creativeResearchContext(brand),
     options.instructions ? `Ajustes do usuário: ${options.instructions}.` : '',
     options.willCompositeLogo
@@ -667,6 +673,29 @@ export function createCampaignCreativeService(options: {
       let callsAttempted = 0
       let campaign = params.bundle
 
+      const creativeCoach = coachCreativeDirection(
+        {
+          objective: params.post.objective,
+          hook: params.post.hook,
+          caption: params.post.caption,
+          cta: params.post.cta,
+          creativeBrief: params.post.creativeBrief,
+        },
+        {
+          voice: params.brand.voice,
+          preferredTerms: params.brand.preferredTerms,
+          forbiddenTerms: params.brand.forbiddenTerms,
+        },
+      )
+      if (creativeCoach.blocked) {
+        throw new CreativeServiceError(
+          422,
+          'CREATIVE_VOICE_RISK',
+          creativeCoach.blockReasons.join(' ')
+            || 'O briefing do criativo usa termos proibidos pela marca.',
+        )
+      }
+
       for (const [index, preset] of placements.entries()) {
         if (callsAttempted >= callLimit) {
           failures.push({
@@ -701,6 +730,7 @@ export function createCampaignCreativeService(options: {
             preset,
             instructions: params.input.instructions,
             willCompositeLogo: Boolean(logo),
+            coachDirectives: creativeCoach.directives,
           }),
           size: `${preset.width}x${preset.height}`,
           quality: params.input.quality ?? 'medium',

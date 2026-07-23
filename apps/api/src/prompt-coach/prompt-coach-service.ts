@@ -161,8 +161,8 @@ function buildImprovedBrief(input: PromptCoachInput): string {
 }
 
 /**
- * Prompt Coach (Wave 3): improves a raw briefing with light heuristics.
- * Never executes the underlying task — `didNotExecute` is always true.
+ * Prompt Coach (Wave 3): light heuristic briefing refiner for internal pipelines.
+ * Prefer `coachCreativeDirection` for campaign creatives — this never executes generation.
  */
 export function coachPrompt(raw: PromptCoachInput): PromptCoachOutput {
   const input = promptCoachInputSchema.parse(raw)
