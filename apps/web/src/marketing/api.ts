@@ -1,13 +1,21 @@
 import type {
+  BastidorItem,
+  BastidorStatus,
   BrandProfile,
   BrandProfileDraft,
   CampaignCreateRequest,
+  ContentFormat,
+  ContentFunction,
+  ContentPiece,
   MetaConnectedAssets,
   MetaConnectScope,
   MetaConnection,
   MetaInsightRow,
   MetaInsightSyncResult,
   CompetitorAdSnapshot,
+  PersonaClaim,
+  PersonaMap,
+  StoryScreen,
 } from '@forma/contracts'
 import type {
   ApiList,
@@ -515,6 +523,112 @@ export const marketingApi = {
     await request<{ deleted: boolean; id: string }>(`/api/brands/${brandId}/meta/competitor-ads/${adId}`, {
       method: 'DELETE',
     })
+  },
+
+  async listPersonas(brandId: string) {
+    const value = await request<{ personas: PersonaMap[] }>(`/api/brands/${brandId}/personas`)
+    return value.personas
+  },
+
+  async createPersona(brandId: string, input: {
+    name: string
+    summary: string
+    context?: PersonaClaim[]
+    problems?: PersonaClaim[]
+    desires?: PersonaClaim[]
+    objections?: PersonaClaim[]
+    buyingBehavior?: PersonaClaim[]
+    languageNotes?: PersonaClaim[]
+    researchSegmentIds?: string[]
+    centralMessage?: string
+  }) {
+    const value = await request<{ persona: PersonaMap }>(`/api/brands/${brandId}/personas`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return value.persona
+  },
+
+  async listBastidores(brandId: string, status?: BastidorStatus) {
+    const params = new URLSearchParams()
+    if (status) params.set('status', status)
+    const qs = params.toString()
+    const value = await request<{ bastidores: BastidorItem[] }>(
+      `/api/brands/${brandId}/bastidores${qs ? `?${qs}` : ''}`,
+    )
+    return value.bastidores
+  },
+
+  async createBastidor(brandId: string, input: {
+    category: BastidorItem['category']
+    scene: string
+    whyItMatters?: string
+    detailsToCapture?: string[]
+    exposureLimit?: string
+  }) {
+    const value = await request<{ bastidor: BastidorItem }>(`/api/brands/${brandId}/bastidores`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return value.bastidor
+  },
+
+  async updateBastidorStatus(brandId: string, bastidorId: string, status: BastidorStatus) {
+    const value = await request<{ bastidor: BastidorItem }>(
+      `/api/brands/${brandId}/bastidores/${bastidorId}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      },
+    )
+    return value.bastidor
+  },
+
+  async listContentPieces(brandId: string, argumentId?: string) {
+    const params = new URLSearchParams()
+    if (argumentId) params.set('argumentId', argumentId)
+    const qs = params.toString()
+    const value = await request<{ pieces: ContentPiece[] }>(
+      `/api/brands/${brandId}/content-pieces${qs ? `?${qs}` : ''}`,
+    )
+    return value.pieces
+  },
+
+  async createContentPiece(brandId: string, input: {
+    argumentId: string
+    format: ContentFormat
+    function: ContentFunction
+    title: string
+    body: string
+    screens?: StoryScreen[]
+    cta?: string
+    nextStepLegitimate?: boolean
+    visualDirection?: string
+    sourceBastidorId?: string
+    sourcePersonaId?: string
+  }) {
+    const value = await request<{ piece: ContentPiece }>(`/api/brands/${brandId}/content-pieces`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+    return value.piece
+  },
+
+  async adaptContentPieces(brandId: string, input: {
+    argumentId: string
+    argument: string
+    function: ContentFunction
+    sourceBastidorId?: string
+    sourcePersonaId?: string
+  }) {
+    const value = await request<{ pieces: ContentPiece[] }>(
+      `/api/brands/${brandId}/content-pieces/adapt`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    )
+    return value.pieces
   },
 }
 

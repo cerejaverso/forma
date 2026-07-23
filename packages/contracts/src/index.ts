@@ -1216,6 +1216,16 @@ export const campaignStatusSchema = z.enum([
 
 export type CampaignStatus = z.infer<typeof campaignStatusSchema>
 
+/** Wave 3 Forma performance lifecycle (orthogonal to campaignStatusSchema planning states). */
+export const formaCampaignLifecycleSchema = z.enum([
+  'draft',
+  'exported',
+  'published',
+  'measured',
+])
+
+export type FormaCampaignLifecycle = z.infer<typeof formaCampaignLifecycleSchema>
+
 export const campaignSchema = z.object({
   id: identifierSchema,
   brandId: identifierSchema,

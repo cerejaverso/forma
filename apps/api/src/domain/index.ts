@@ -17,6 +17,21 @@ export type {
 export { lintBrandVoice } from '../brand-profile/voice-linter.js'
 
 export {
+  assertCampaignLifecycleTransition,
+  FORMA_CAMPAIGN_LIFECYCLE_ORDER,
+  nextCampaignLifecycle,
+} from '../campaign-lifecycle.js'
+export type { CampaignLifecycleTransitionResult } from '../campaign-lifecycle.js'
+
+export { buildProfileUpdateFromMeasured } from '../brand-profile/profile-from-measured.js'
+export type {
+  BuildProfileUpdateFromMeasuredInput,
+  MeasuredCampaignMetrics,
+  MeasuredCampaignSignal,
+  ProfileUpdateFromMeasured,
+} from '../brand-profile/profile-from-measured.js'
+
+export {
   adaptArgumentToFormats,
   advanceBastidorStatus,
   assertStoriesProgression,

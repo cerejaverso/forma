@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Clapperboard,
   Globe2,
   Link2,
   MessageSquareText,
@@ -16,6 +17,7 @@ import { BrandLogoStudio, type PendingLogo } from '../BrandLogoStudio'
 import { marketingApi, toMessage } from '../api'
 import { setActiveBrand } from '../activeBrand'
 import { isBrandApproved, researchStatusLabel } from '../brandHelpers'
+import { ContentStudioSection } from '../content-studio'
 import { prepareAsset } from '../files'
 import { Link, navigate } from '../routes'
 import { CHANNELS, type Asset, type BrandInput, type BrandResearchSnapshot } from '../types'
@@ -28,6 +30,7 @@ const tabs = [
   { id: 'identidade', label: 'Identidade', description: 'Cores e assinaturas', icon: Palette },
   { id: 'canais', label: 'Canais', description: 'Operação e limites', icon: Radio },
   { id: 'conexoes', label: 'Meta & perfil', description: 'Identity e Meta Connect', icon: Link2 },
+  { id: 'conteudo', label: 'Content Studio', description: 'Personas, bastidores e peças', icon: Clapperboard },
 ] as const
 
 type TabId = (typeof tabs)[number]['id']
@@ -93,6 +96,7 @@ async function fetchSavedLogos(brandId: string) {
 function tabFromHash(): TabId {
   const hash = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : ''
   if (hash === 'conexoes' || hash === 'meta' || hash === 'identity') return 'conexoes'
+  if (hash === 'conteudo' || hash === 'content-studio') return 'conteudo'
   return 'essencial'
 }
 
@@ -267,6 +271,8 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
   const activeTab = tabs.find((item) => item.id === tab) ?? tabs[0]
 
   const identityTab = tab === 'conexoes'
+  const contentStudioTab = tab === 'conteudo'
+  const standaloneTab = identityTab || contentStudioTab
 
   return (
     <div className="mk-page mk-brand-settings">
@@ -294,7 +300,9 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
                   setError('')
                   setTab(item.id)
                   if (item.id === 'conexoes') {
-                    window.history.replaceState(null, '', `#conexoes`)
+                    window.history.replaceState(null, '', '#conexoes')
+                  } else if (item.id === 'conteudo') {
+                    window.history.replaceState(null, '', '#conteudo')
                   } else if (window.location.hash) {
                     window.history.replaceState(null, '', window.location.pathname + window.location.search)
                   }
@@ -319,11 +327,15 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
         </nav>
 
         <div className="mk-brand-settings__main">
-          {error && !identityTab ? <InlineError message={error} /> : null}
+          {error && !standaloneTab ? <InlineError message={error} /> : null}
 
           {identityTab ? (
             <section className="mk-brand-settings__panel mk-reveal" aria-label="Meta e perfil de marca">
               <BrandIdentitySection brandId={brandId} />
+            </section>
+          ) : contentStudioTab ? (
+            <section className="mk-brand-settings__panel mk-reveal" aria-label="Content Studio">
+              <ContentStudioSection brandId={brandId} />
             </section>
           ) : (
           <form onSubmit={(event) => void submit(event)} noValidate>
