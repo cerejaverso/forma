@@ -514,8 +514,10 @@ export const marketingApi = {
 
   async completeMetaOAuth(brandId: string, input: {
     state: string
-    accessToken: string
-    assets: MetaConnectedAssets
+    code?: string
+    accessToken?: string
+    redirectUri?: string
+    assets?: MetaConnectedAssets
     scopes?: MetaConnectScope[]
   }) {
     const value = await request<{ connection: MetaConnection }>(`/api/brands/${brandId}/meta/oauth/complete`, {

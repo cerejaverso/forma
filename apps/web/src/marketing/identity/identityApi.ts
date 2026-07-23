@@ -27,8 +27,10 @@ export type MetaOAuthStartResult = {
 
 export type MetaOAuthCompleteInput = {
   state: string
-  accessToken: string
-  assets: MetaConnectedAssets
+  code?: string
+  accessToken?: string
+  redirectUri?: string
+  assets?: MetaConnectedAssets
   scopes?: MetaConnectScope[]
 }
 
@@ -244,10 +246,15 @@ export function createInMemoryIdentityClient(): IdentityMarketingClient {
         throw new Error('OAuth state inválido neste mock.')
       }
       oauthSessions.delete(input.state)
+      const assets = input.assets ?? {
+        pageId: 'page_mock',
+        pageName: 'Mock Page',
+        adAccountIds: ['act_mock'],
+      }
       const connected: MetaConnection = {
         ...session.connection,
         status: 'connected',
-        assets: input.assets,
+        assets,
         scopes: input.scopes ?? session.connection.scopes,
         connectedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),

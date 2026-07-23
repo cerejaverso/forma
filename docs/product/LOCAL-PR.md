@@ -1,6 +1,6 @@
 # Local delivery workflow
 
-Repo **local-only**. Trabalhar **direto em `main`**. **Máx. 2 agentes**. Orquestrador concilia + 1 commit.
+Repo **local-only**. Trabalhar **direto em `main`**. Orquestrador implementa **um item por vez** (sem paralelizar agentes).
 
 ## Entregue
 
@@ -8,6 +8,7 @@ Repo **local-only**. Trabalhar **direto em `main`**. **Máx. 2 agentes**. Orques
 | --- | --- | --- |
 | 01–22 | Waves 1–3 core + Coach interno + lifecycle UI | ✅ |
 | 23 | Real Marketing API Insights client + wire server | ✅ |
+| 24 | OAuth code→token exchange (+ asset discovery) | ✅ |
 | 25 | Real Ad Library HTTP client + wire server | ⏳ |
 | 26 | Ad Library search UI + coverage badges | ⏳ |
 | 27 | Brand Profile full block editor | ⏳ |
@@ -22,6 +23,6 @@ Repo **local-only**. Trabalhar **direto em `main`**. **Máx. 2 agentes**. Orques
 ## Regras
 
 - Sem feature branches / merge circus.
-- Agentes **não commitam**.
+- Um escopo por vez; commit em `main` ao fechar.
 - Preferir módulos `register*Routes` / clients injetáveis.
 - Meta v1 = read-only; nunca ROAS de concorrente.

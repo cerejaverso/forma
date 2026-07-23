@@ -41,11 +41,16 @@ export const identityCopy = {
     connectCtaMock: 'Simular conexão (mock)',
     disconnectCta: 'Desconectar',
     oauthHint:
-      'Abrimos o diálogo OAuth da Meta. O retorno com token (oauth/complete) depende do app Meta configurado; use “Atualizar status” após autorizar.',
+      'Abrimos o diálogo OAuth da Meta. Depois cole o `code` do redirect (ou use sandbox com token) para concluir no servidor.',
     oauthHintMock: 'OAuth real fica fora deste workbench — este botão só altera o estado em memória.',
     sandboxCompleteHint:
-      'Sandbox: se você tem state + token de teste, conclua a conexão abaixo. Não cole tokens de produção em ambientes compartilhados.',
+      'Sandbox: state + token de teste. Em produção prefira “Completar com code”. Não cole tokens de produção em ambientes compartilhados.',
     completeCta: 'Concluir com token de teste',
+    codeCompleteHint:
+      'Produção: cole o authorization code retornado pela Meta (query `?code=`) e o mesmo redirectUri do start.',
+    codeCompleteCta: 'Completar com code',
+    codeLabel: 'Authorization code',
+    redirectUriLabel: 'Redirect URI',
   },
   competitorIntel: {
     title: 'Intel de concorrentes',

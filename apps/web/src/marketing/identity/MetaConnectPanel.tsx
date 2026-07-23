@@ -55,6 +55,10 @@ export function MetaConnectPanel({
   const [error, setError] = useState<string | null>(null)
   const [oauthState, setOauthState] = useState('')
   const [accessToken, setAccessToken] = useState('')
+  const [oauthCode, setOauthCode] = useState('')
+  const [redirectUri, setRedirectUri] = useState(
+    () => (typeof window !== 'undefined' ? `${window.location.origin}/app/meta/oauth/callback` : ''),
+  )
   const [pageId, setPageId] = useState('')
   const [pageName, setPageName] = useState('')
   const copy = identityCopy.metaConnect
@@ -112,7 +116,9 @@ export function MetaConnectPanel({
         setInsights(owned)
         return
       }
-      const started = await client.startMetaOAuth(brandId)
+      const started = await client.startMetaOAuth(brandId, {
+        redirectUri: redirectUri.trim() || undefined,
+      })
       setConnection(started.connection)
       setOauthState(started.state)
       window.open(started.authorizationUrl, '_blank', 'noopener,noreferrer')
@@ -132,6 +138,25 @@ export function MetaConnectPanel({
       setInsights(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao desconectar Meta.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function onCodeComplete(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      const next = await client.completeMetaOAuth(brandId, {
+        state: oauthState.trim(),
+        code: oauthCode.trim(),
+        redirectUri: redirectUri.trim(),
+      })
+      setConnection(next)
+      setOauthCode('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao concluir OAuth com code.')
     } finally {
       setBusy(false)
     }
@@ -226,45 +251,84 @@ export function MetaConnectPanel({
       </div>
 
       {!isMock ? (
-        <details className="mk-advanced-fields mk-brand-disclosure" style={{ marginTop: '1.25rem' }}>
-          <summary>
-            <span>
-              <strong>Sandbox · oauth/complete</strong>
-              <small>{copy.sandboxCompleteHint}</small>
-            </span>
-          </summary>
-          <form className="mk-stack mk-brand-disclosure__content" onSubmit={onSandboxComplete}>
-            <label className="mk-field">
-              <span className="mk-field__label">State</span>
-              <input className="mk-input" value={oauthState} onChange={(e) => setOauthState(e.target.value)} required />
-            </label>
-            <label className="mk-field">
-              <span className="mk-field__label">Access token (teste)</span>
-              <input
-                className="mk-input"
-                type="password"
-                value={accessToken}
-                onChange={(e) => setAccessToken(e.target.value)}
-                required
-                minLength={8}
-                autoComplete="off"
-              />
-            </label>
-            <div className="mk-form-grid mk-form-grid--2">
+        <>
+          <details className="mk-advanced-fields mk-brand-disclosure" style={{ marginTop: '1.25rem' }} open>
+            <summary>
+              <span>
+                <strong>OAuth · completar com code</strong>
+                <small>{copy.codeCompleteHint}</small>
+              </span>
+            </summary>
+            <form className="mk-stack mk-brand-disclosure__content" onSubmit={(event) => void onCodeComplete(event)}>
               <label className="mk-field">
-                <span className="mk-field__label">Page ID</span>
-                <input className="mk-input" value={pageId} onChange={(e) => setPageId(e.target.value)} placeholder="page_1" />
+                <span className="mk-field__label">State</span>
+                <input className="mk-input" value={oauthState} onChange={(e) => setOauthState(e.target.value)} required />
               </label>
               <label className="mk-field">
-                <span className="mk-field__label">Nome da página</span>
-                <input className="mk-input" value={pageName} onChange={(e) => setPageName(e.target.value)} />
+                <span className="mk-field__label">{copy.codeLabel}</span>
+                <input
+                  className="mk-input"
+                  value={oauthCode}
+                  onChange={(e) => setOauthCode(e.target.value)}
+                  required
+                  autoComplete="off"
+                />
               </label>
-            </div>
-            <button type="submit" className="mk-button mk-button--secondary" disabled={actionsBusy}>
-              {copy.completeCta}
-            </button>
-          </form>
-        </details>
+              <label className="mk-field">
+                <span className="mk-field__label">{copy.redirectUriLabel}</span>
+                <input
+                  className="mk-input"
+                  value={redirectUri}
+                  onChange={(e) => setRedirectUri(e.target.value)}
+                  required
+                />
+              </label>
+              <button type="submit" className="mk-button mk-button--primary" disabled={actionsBusy}>
+                {copy.codeCompleteCta}
+              </button>
+            </form>
+          </details>
+
+          <details className="mk-advanced-fields mk-brand-disclosure" style={{ marginTop: '1rem' }}>
+            <summary>
+              <span>
+                <strong>Sandbox · oauth/complete</strong>
+                <small>{copy.sandboxCompleteHint}</small>
+              </span>
+            </summary>
+            <form className="mk-stack mk-brand-disclosure__content" onSubmit={(event) => void onSandboxComplete(event)}>
+              <label className="mk-field">
+                <span className="mk-field__label">State</span>
+                <input className="mk-input" value={oauthState} onChange={(e) => setOauthState(e.target.value)} required />
+              </label>
+              <label className="mk-field">
+                <span className="mk-field__label">Access token (teste)</span>
+                <input
+                  className="mk-input"
+                  type="password"
+                  value={accessToken}
+                  onChange={(e) => setAccessToken(e.target.value)}
+                  required
+                  minLength={8}
+                  autoComplete="off"
+                />
+              </label>
+              <div className="mk-form-grid mk-form-grid--2">
+                <label className="mk-field">
+                  <span className="mk-field__label">Page ID</span>
+                  <input className="mk-input" value={pageId} onChange={(e) => setPageId(e.target.value)} placeholder="page_1" />
+                </label>
+                <label className="mk-field">
+                  <span className="mk-field__label">Nome da página</span>
+                  <input className="mk-input" value={pageName} onChange={(e) => setPageName(e.target.value)} />
+                </label>
+              </div>
+              <button type="submit" className="mk-button mk-button--secondary" disabled={actionsBusy}>
+                {copy.completeCta}
+              </button>
+            </form>
+          </details>
+        </>
       ) : null}
 
       {error ? <p role="alert" className="mk-field__error">{error}</p> : null}

@@ -89,6 +89,14 @@ export {
 export { MetaOAuthSessionStore } from '../meta/oauth-session-store.js'
 
 export { buildMetaAuthorizeUrl } from '../meta/authorize-url.js'
+export {
+  exchangeForLongLivedUserToken,
+  exchangeMetaAuthorizationCode,
+} from '../meta/oauth-token-exchange.js'
+export {
+  discoverMetaConnectedAssets,
+  hasDiscoverableAssets,
+} from '../meta/graph-asset-discovery.js'
 
 export { MetaConnectRepository } from '../meta/meta-connect-repository.js'
 

@@ -105,6 +105,14 @@ import {
   createPendingConnection,
   disconnectConnection,
 } from './meta/connection-service.js'
+import {
+  discoverMetaConnectedAssets,
+  hasDiscoverableAssets,
+} from './meta/graph-asset-discovery.js'
+import {
+  exchangeForLongLivedUserToken,
+  exchangeMetaAuthorizationCode,
+} from './meta/oauth-token-exchange.js'
 import { importAssistedCompetitorAd } from './meta/assisted-import.js'
 import { CompetitorAdsRepository } from './meta/competitor-ads-repository.js'
 import { MetaConnectRepository } from './meta/meta-connect-repository.js'
@@ -165,10 +173,33 @@ const metaOAuthStartRequestSchema = z.object({
 
 const metaOAuthCompleteRequestSchema = z.object({
   state: z.string().trim().min(16).max(128),
-  accessToken: z.string().trim().min(8).max(4_096),
-  assets: metaConnectedAssetsSchema,
+  /** Authorization code from Meta OAuth redirect (preferred). */
+  code: z.string().trim().min(1).max(4_096).optional(),
+  /** Sandbox/dev fallback: paste a user access token. */
+  accessToken: z.string().trim().min(8).max(4_096).optional(),
+  /** Required when exchanging `code`. */
+  redirectUri: z.string().trim().url().max(2_048).optional(),
+  /** Optional — when omitted/empty, server discovers Page/IG/Ad Accounts via Graph. */
+  assets: metaConnectedAssetsSchema.optional(),
   scopes: z.array(metaConnectScopeSchema).min(1).max(12).optional(),
-}).strict()
+}).strict().superRefine((value, context) => {
+  const hasCode = Boolean(value.code?.trim())
+  const hasToken = Boolean(value.accessToken?.trim())
+  if (hasCode === hasToken) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Informe exatamente um de: code (OAuth) ou accessToken (sandbox).',
+      path: hasCode ? ['accessToken'] : ['code'],
+    })
+  }
+  if (hasCode && !value.redirectUri?.trim()) {
+    context.addIssue({
+      code: 'custom',
+      message: 'redirectUri é obrigatório ao concluir OAuth com code.',
+      path: ['redirectUri'],
+    })
+  }
+})
 
 const metaInsightDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
@@ -280,6 +311,12 @@ function mapMetaDomainError(error: unknown): ApiRouteError | null {
   }
   if (/OAuth state/i.test(message)) {
     return new ApiRouteError(400, 'META_OAUTH_STATE_INVALID', message)
+  }
+  if (/META_APP_ID|META_APP_SECRET|trocar o código OAuth|Código OAuth Meta ausente|redirectUri é obrigatório/i.test(message)) {
+    return new ApiRouteError(400, 'META_OAUTH_EXCHANGE_FAILED', message)
+  }
+  if (/Meta OAuth exchange/i.test(message)) {
+    return new ApiRouteError(502, 'META_OAUTH_EXCHANGE_FAILED', message)
   }
   if (/access_token inválido|Selecione ao menos|Não é possível completar|Não é possível desconectar/i.test(message)) {
     return new ApiRouteError(400, 'META_CONNECTION_INVALID', message)
@@ -1523,15 +1560,62 @@ export function createApp(options: CreateAppOptions = {}) {
       throw new ApiRouteError(404, 'META_CONNECTION_NOT_FOUND', 'Conexão Meta pendente não encontrada.')
     }
 
+    let accessToken = input.accessToken?.trim() ?? ''
+    if (input.code?.trim()) {
+      try {
+        const exchanged = await exchangeMetaAuthorizationCode({
+          code: input.code,
+          redirectUri: input.redirectUri!,
+        })
+        accessToken = exchanged.accessToken
+        try {
+          const longLived = await exchangeForLongLivedUserToken({
+            shortLivedToken: accessToken,
+          })
+          accessToken = longLived.accessToken
+        } catch {
+          // Keep short-lived token if long-lived exchange is unavailable.
+        }
+      } catch (error) {
+        const mapped = mapMetaDomainError(error)
+        if (mapped) throw mapped
+        throw new ApiRouteError(
+          502,
+          'META_OAUTH_EXCHANGE_FAILED',
+          error instanceof Error ? error.message : 'Falha ao trocar código OAuth Meta.',
+        )
+      }
+    }
+
+    let assets = input.assets
+    if (!assets || !hasDiscoverableAssets(assets)) {
+      try {
+        assets = await discoverMetaConnectedAssets({ accessToken })
+      } catch (error) {
+        throw new ApiRouteError(
+          502,
+          'META_ASSET_DISCOVERY_FAILED',
+          error instanceof Error ? error.message : 'Falha ao descobrir assets Meta.',
+        )
+      }
+    }
+    if (!hasDiscoverableAssets(assets)) {
+      throw new ApiRouteError(
+        400,
+        'META_ASSETS_EMPTY',
+        'Nenhuma Page, Instagram ou Ad Account encontrada. Selecione assets ou reconecte com permissões adequadas.',
+      )
+    }
+
     let connected
     try {
       connected = await completeConnection({
         connection: pending,
-        assets: input.assets,
+        assets,
         scopes: input.scopes ?? consumed.scopes,
         now: nowDate.toISOString(),
         tokenStore: metaConnectRepository,
-        accessToken: input.accessToken,
+        accessToken,
       })
     } catch (error) {
       const mapped = mapMetaDomainError(error)
