@@ -102,3 +102,15 @@ Arquiva snapshots anteriores em `brand_profile_versions` quando `version` sobe
 ### Índices
 
 - `brand_profile_versions(brand_id, version DESC)`
+
+## Version 13 — Business Discovery snapshots
+
+Benchmark leve de @ públicos (seguidores/mídia). Nunca ads spend/ROAS.
+
+| Tabela | Papel |
+| --- | --- |
+| `business_discovery_snapshots` | Snapshot por fetch (`username` + `fetched_at`) |
+
+### Índices
+
+- `business_discovery_snapshots(brand_id, fetched_at DESC)`

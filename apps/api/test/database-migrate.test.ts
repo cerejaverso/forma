@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createDatabase, migrateDatabase, rowNumber, rowString } from '../src/database.js'
 
-const ALL_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+const ALL_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
 
 describe('database migrations', () => {
   it('applies identity/meta DDL as schema version 8', async () => {
@@ -163,6 +163,31 @@ describe('database migrations', () => {
     const indexes = await database.execute(
       `SELECT name FROM sqlite_master
        WHERE type = 'index' AND name = 'brand_profile_versions_brand_idx'`,
+    )
+    assert.equal(indexes.rows.length, 1)
+  })
+
+  it('applies business discovery snapshots DDL as schema version 13', async () => {
+    const database = createDatabase({ url: ':memory:' })
+    await migrateDatabase(database)
+
+    const versions = await database.execute(
+      'SELECT version FROM schema_migrations ORDER BY version',
+    )
+    assert.deepEqual(
+      versions.rows.map((row) => rowNumber(row, 'version')),
+      ALL_VERSIONS,
+    )
+
+    const tables = await database.execute(
+      `SELECT name FROM sqlite_master
+       WHERE type = 'table' AND name = 'business_discovery_snapshots'`,
+    )
+    assert.equal(tables.rows.length, 1)
+
+    const indexes = await database.execute(
+      `SELECT name FROM sqlite_master
+       WHERE type = 'index' AND name = 'business_discovery_brand_fetched_idx'`,
     )
     assert.equal(indexes.rows.length, 1)
   })

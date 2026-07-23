@@ -118,6 +118,11 @@ import { importAssistedCompetitorAd } from './meta/assisted-import.js'
 import { CompetitorAdsRepository } from './meta/competitor-ads-repository.js'
 import { MetaConnectRepository } from './meta/meta-connect-repository.js'
 import { MetaInsightsRepository } from './meta/meta-insights-repository.js'
+import { BusinessDiscoveryRepository } from './meta/business-discovery-repository.js'
+import {
+  fetchBusinessDiscoverySnapshot,
+  type BusinessDiscoveryClient,
+} from './meta/business-discovery-client.js'
 import {
   syncOwnedInsights,
   type InsightsClient,
@@ -154,6 +159,7 @@ export type CreateAppOptions = {
   metaConnectRepository?: MetaConnectRepository
   metaInsightsRepository?: MetaInsightsRepository
   competitorAdsRepository?: CompetitorAdsRepository
+  businessDiscoveryRepository?: BusinessDiscoveryRepository
   contentStudioRepository?: ContentStudioRepository
   /** Injectable Ad Library client — FakeAdsLibraryClient in tests; never scrape. */
   adsLibraryClient?: AdsLibraryClient
@@ -162,6 +168,8 @@ export type CreateAppOptions = {
   insightsClient?: InsightsClient
   /** Injectable Instagram organic Insights client. */
   igInsightsClient?: IgInsightsClient
+  /** Injectable Business Discovery client (public @ benchmark). */
+  businessDiscoveryClient?: BusinessDiscoveryClient
   metaOAuthSessionStore?: MetaOAuthSessionStore
   allowedOrigins?: string[] | '*'
   production?: boolean
@@ -218,6 +226,10 @@ const metaInsightsSyncRequestSchema = z.object({
   (value) => value.dateStart <= value.dateStop,
   { message: 'dateStart deve ser anterior ou igual a dateStop.', path: ['dateStart'] },
 )
+
+const businessDiscoveryRequestSchema = z.object({
+  username: z.string().trim().min(1).max(120),
+}).strict()
 
 const competitorAdImportRequestSchema = z.object({
   competitorName: z.string().trim().min(1).max(200),
@@ -682,6 +694,8 @@ export function createApp(options: CreateAppOptions = {}) {
     ?? (options.database ? new MetaInsightsRepository(options.database) : undefined)
   const competitorAdsRepository = options.competitorAdsRepository
     ?? (options.database ? new CompetitorAdsRepository(options.database) : undefined)
+  const businessDiscoveryRepository = options.businessDiscoveryRepository
+    ?? (options.database ? new BusinessDiscoveryRepository(options.database) : undefined)
   const contentStudioRepository = options.contentStudioRepository
     ?? (options.database ? new ContentStudioRepository(options.database) : undefined)
   const adsLibraryClient = options.adsLibraryClient
@@ -689,6 +703,7 @@ export function createApp(options: CreateAppOptions = {}) {
     ?? (options.database ? new IgAuditRepository(options.database) : undefined)
   const insightsClient = options.insightsClient
   const igInsightsClient = options.igInsightsClient
+  const businessDiscoveryClient = options.businessDiscoveryClient
   const metaOAuthSessionStore = options.metaOAuthSessionStore ?? new MetaOAuthSessionStore()
   const creativeService = options.imageService && repository && assetStore
     ? createCampaignCreativeService({
@@ -1888,6 +1903,80 @@ export function createApp(options: CreateAppOptions = {}) {
       ...result,
       rows: ownedRows,
     }))
+  })
+
+  app.post('/api/brands/:id/meta/business-discovery', async (c) => {
+    if (!repository || !metaConnectRepository || !businessDiscoveryRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    if (!businessDiscoveryClient) {
+      throw new ApiRouteError(
+        503,
+        'META_BUSINESS_DISCOVERY_CLIENT_NOT_CONFIGURED',
+        'Cliente Business Discovery não está configurado.',
+      )
+    }
+
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const body = await parseJson(c, businessDiscoveryRequestSchema)
+
+    const connection = await metaConnectRepository.getConnectionForBrand(brand.id)
+    if (!connection || connection.status !== 'connected') {
+      throw new ApiRouteError(
+        403,
+        'META_CONNECTION_NOT_READY',
+        'Conecte a Meta (com Instagram) para usar Business Discovery.',
+      )
+    }
+    if (connection.userId !== userId) {
+      throw new ApiRouteError(403, 'FORBIDDEN', 'Conexão Meta não pertence a este usuário.')
+    }
+    const igUserId = connection.assets.igUserId?.trim()
+    if (!igUserId) {
+      throw new ApiRouteError(
+        400,
+        'META_IG_USER_REQUIRED',
+        'Business Discovery exige um Instagram Business na conexão.',
+      )
+    }
+    const token = await metaConnectRepository.get(connection.id)
+    if (!token?.accessToken) {
+      throw new ApiRouteError(403, 'META_TOKEN_MISSING', 'Token Meta ausente. Reconecte a conta.')
+    }
+
+    try {
+      const snapshot = await fetchBusinessDiscoverySnapshot({
+        client: businessDiscoveryClient,
+        brandId: brand.id,
+        connectionId: connection.id,
+        igUserId,
+        accessToken: token.accessToken,
+        username: body.username,
+        id: `bd_${randomUUID().replaceAll('-', '').slice(0, 24)}`,
+        now: new Date().toISOString(),
+      })
+      const saved = await businessDiscoveryRepository.save(snapshot)
+      return c.json({ snapshot: saved }, 201)
+    } catch (error) {
+      throw new ApiRouteError(
+        502,
+        'META_BUSINESS_DISCOVERY_FAILED',
+        error instanceof Error ? error.message : 'Falha no Business Discovery.',
+      )
+    }
+  })
+
+  app.get('/api/brands/:id/meta/business-discovery', async (c) => {
+    if (!repository || !businessDiscoveryRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+    const snapshots = await businessDiscoveryRepository.listForBrand(brand.id)
+    return c.json({ snapshots })
   })
 
   app.get('/api/brands/:id/meta/insights', async (c) => {

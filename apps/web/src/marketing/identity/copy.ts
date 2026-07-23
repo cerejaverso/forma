@@ -93,6 +93,11 @@ export const identityCopy = {
     countriesLabel: 'Países (ISO, vírgula)',
     importedCount: (n: number) =>
       n === 1 ? '1 anúncio importado da Ad Library.' : `${n} anúncios importados da Ad Library.`,
+    discoveryTitle: 'Business Discovery (@ público)',
+    discoveryHint:
+      'Benchmark leve de seguidores/mídia de um @ público. Nunca é gasto ou ROAS de anúncios.',
+    discoveryCta: 'Buscar @ público',
+    discoveryUsername: 'Username (sem @)',
   },
   coverage: {
     eu_commercial: {

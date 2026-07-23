@@ -12,6 +12,7 @@ import { createDatabase, migrateDatabase } from './database.js'
 import { createOpenAIClient, createOpenAIImageService } from './image-service.js'
 import { createOpenAILogoDescribeService } from './logo-describe-service.js'
 import { createGraphAdsLibraryClient } from './meta/graph-ads-library-client.js'
+import { createGraphBusinessDiscoveryClient } from './meta/business-discovery-client.js'
 import { createGraphIgInsightsClient } from './meta/ig-insights-client.js'
 import { createGraphInsightsClient } from './meta/graph-insights-client.js'
 
@@ -115,6 +116,7 @@ async function main() {
     logoDescribeService,
     insightsClient: createGraphInsightsClient(),
     igInsightsClient: createGraphIgInsightsClient(),
+    businessDiscoveryClient: createGraphBusinessDiscoveryClient(),
     adsLibraryClient: createGraphAdsLibraryClient(),
     allowedOrigins: readAllowedOrigins(production),
     production,

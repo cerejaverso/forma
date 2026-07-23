@@ -178,6 +178,13 @@ export type {
   RateLimitDecision,
 } from '../meta/ads-library-client.js'
 export { createGraphAdsLibraryClient } from '../meta/graph-ads-library-client.js'
+export {
+  createGraphBusinessDiscoveryClient,
+  FakeBusinessDiscoveryClient,
+  fetchBusinessDiscoverySnapshot,
+} from '../meta/business-discovery-client.js'
+export type { BusinessDiscoveryClient } from '../meta/business-discovery-client.js'
+export { BusinessDiscoveryRepository } from '../meta/business-discovery-repository.js'
 
 export { searchAndImportAdsLibrary } from '../meta/ads-library-search.js'
 export type {

@@ -413,6 +413,23 @@ const migrations: Migration[] = [
         ON brand_profile_versions(brand_id, version DESC)`,
     ],
   },
+  {
+    version: 13,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS business_discovery_snapshots (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        connection_id TEXT NOT NULL,
+        username TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL,
+        fetched_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE,
+        FOREIGN KEY (connection_id) REFERENCES meta_connections(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS business_discovery_brand_fetched_idx
+        ON business_discovery_snapshots(brand_id, fetched_at DESC)`,
+    ],
+  },
 ]
 
 export type Database = Client

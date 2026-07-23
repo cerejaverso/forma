@@ -19,6 +19,7 @@ import type {
   MetaInsightRow,
   MetaInsightSyncResult,
   CompetitorAdSnapshot,
+  BusinessDiscoverySnapshot,
   PersonaClaim,
   PersonaMap,
   StoryScreen,
@@ -602,6 +603,24 @@ export const marketingApi = {
       body: JSON.stringify(input),
     })
     return value
+  },
+
+  async fetchBusinessDiscovery(brandId: string, username: string) {
+    const value = await request<{ snapshot: BusinessDiscoverySnapshot }>(
+      `/api/brands/${brandId}/meta/business-discovery`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ username }),
+      },
+    )
+    return value.snapshot
+  },
+
+  async listBusinessDiscovery(brandId: string) {
+    const value = await request<{ snapshots: BusinessDiscoverySnapshot[] }>(
+      `/api/brands/${brandId}/meta/business-discovery`,
+    )
+    return value.snapshots
   },
 
   async listCompetitorAds(brandId: string) {

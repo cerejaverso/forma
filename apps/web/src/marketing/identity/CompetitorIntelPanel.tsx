@@ -1,9 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import type { BusinessDiscoverySnapshot } from '@forma/contracts'
 import type { CompetitorAdSnapshot } from './types'
 import type { IdentityMarketingClient } from './identityApi'
 import { competitorCoverageBadge, competitorSourceBadge } from './identityApi'
 import { identityCopy } from './copy'
 import { CoverageBadge, DataSourceBadge } from './DataSourceBadge'
+import { marketingApi, toMessage } from '../api'
 
 type Props = {
   brandId: string
@@ -17,16 +19,17 @@ function splitCsv(value: string): string[] {
 
 /**
  * Competitor Intel — transparência pública ≠ métricas da conta; sem ROAS de concorrente.
- * Produção HTTP: list/import + Ad Library search; badges de source e coverage.
  */
 export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props) {
   const [ads, setAds] = useState<CompetitorAdSnapshot[]>(initialAds)
+  const [discovery, setDiscovery] = useState<BusinessDiscoverySnapshot[]>([])
   const [competitorName, setCompetitorName] = useState('')
   const [snapshotUrl, setSnapshotUrl] = useState('')
   const [body, setBody] = useState('')
   const [pageIds, setPageIds] = useState('')
   const [countries, setCountries] = useState('BR')
   const [searchName, setSearchName] = useState('')
+  const [discoveryUsername, setDiscoveryUsername] = useState('')
   const [busy, setBusy] = useState(false)
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -39,8 +42,12 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
     void (async () => {
       setBusy(true)
       try {
-        const next = await client.listCompetitorAds(brandId)
-        if (!cancelled) setAds(next)
+        const nextAds = await client.listCompetitorAds(brandId)
+        if (!cancelled) setAds(nextAds)
+        if (!isMock) {
+          const nextDiscovery = await marketingApi.listBusinessDiscovery(brandId)
+          if (!cancelled) setDiscovery(nextDiscovery)
+        }
       } finally {
         if (!cancelled) setBusy(false)
       }
@@ -48,15 +55,37 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
     return () => {
       cancelled = true
     }
-  }, [brandId, client])
+  }, [brandId, client, isMock])
 
   async function refresh() {
     setBusy(true)
     setError(null)
     try {
       setAds(await client.listCompetitorAds(brandId))
+      if (!isMock) setDiscovery(await marketingApi.listBusinessDiscovery(brandId))
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function onDiscovery(event: FormEvent) {
+    event.preventDefault()
+    if (isMock) {
+      setNotice('Business Discovery só na API HTTP.')
+      return
+    }
+    setSearching(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const snapshot = await marketingApi.fetchBusinessDiscovery(brandId, discoveryUsername)
+      setDiscovery(await marketingApi.listBusinessDiscovery(brandId))
+      setNotice(`Benchmark @${snapshot.username}: ${snapshot.followersCount ?? '—'} seguidores.`)
+      setDiscoveryUsername('')
+    } catch (err) {
+      setError(toMessage(err))
+    } finally {
+      setSearching(false)
     }
   }
 
@@ -127,6 +156,37 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
       <p className="mk-muted">{copy.neverRoas}</p>
       <p className="mk-muted">{copy.scaleProxyNote}</p>
       {isMock ? <p className="mk-muted">{copy.localOnly}</p> : null}
+
+      {!isMock ? (
+        <form className="mk-stack" onSubmit={(event) => void onDiscovery(event)} style={{ marginTop: '1.25rem' }}>
+          <p className="mk-eyebrow">{copy.discoveryTitle}</p>
+          <p className="mk-muted">{copy.discoveryHint}</p>
+          <label className="mk-field">
+            <span className="mk-field__label">{copy.discoveryUsername}</span>
+            <input
+              className="mk-input"
+              value={discoveryUsername}
+              onChange={(e) => setDiscoveryUsername(e.target.value)}
+              placeholder="marca_concorrente"
+              required
+            />
+          </label>
+          <button type="submit" className="mk-button mk-button--secondary" disabled={actionsBusy}>
+            {copy.discoveryCta}
+          </button>
+          {discovery.length > 0 ? (
+            <ul className="mk-stack" style={{ listStyle: 'none', padding: 0 }}>
+              {discovery.slice(0, 5).map((item) => (
+                <li key={item.id} className="mk-muted">
+                  @{item.username}: {item.followersCount?.toLocaleString('pt-BR') ?? '—'} seguidores
+                  {item.mediaCount != null ? ` · ${item.mediaCount} posts` : ''}
+                  {' — benchmark público, sem ROAS.'}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </form>
+      ) : null}
 
       <form className="mk-stack" onSubmit={(event) => void onSearch(event)} style={{ marginTop: '1.25rem' }}>
         <p className="mk-eyebrow">{copy.searchTitle}</p>

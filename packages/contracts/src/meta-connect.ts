@@ -158,3 +158,19 @@ export const scaleSignalSchema = z.object({
   explanation: z.string().trim().min(1).max(500),
 }).strict()
 export type ScaleSignal = z.infer<typeof scaleSignalSchema>
+
+/** Public @ benchmark via Business Discovery — followers/media only; never ads spend/ROAS. */
+export const businessDiscoverySnapshotSchema = z.object({
+  id: identifierSchema,
+  brandId: identifierSchema,
+  connectionId: identifierSchema,
+  username: z.string().trim().min(1).max(120),
+  igUserId: z.string().trim().min(1).max(64).optional(),
+  followersCount: z.number().int().nonnegative().optional(),
+  mediaCount: z.number().int().nonnegative().optional(),
+  recentMediaLikesAvg: z.number().nonnegative().optional(),
+  recentMediaCommentsAvg: z.number().nonnegative().optional(),
+  fetchedAt: isoDateTimeSchema,
+  notes: z.string().trim().max(500).optional(),
+}).strict()
+export type BusinessDiscoverySnapshot = z.infer<typeof businessDiscoverySnapshotSchema>

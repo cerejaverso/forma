@@ -13,8 +13,8 @@ Repo **local-only**. Trabalhar **direto em `main`**. Orquestrador implementa **u
 | 26 | Ad Library search UI + coverage badges | ✅ |
 | 27 | Brand Profile full block editor | ✅ |
 | 28 | Profile version history + diff | ✅ |
-| 29 | Instagram Graph Insights (organic owned) | ⏳ |
-| 30 | Business Discovery public-@ benchmark | ⏳ |
+| 29 | Instagram Graph Insights (organic owned) | ✅ |
+| 30 | Business Discovery public-@ benchmark | ✅ |
 | 31 | Graph-based IG audit (auto) | ⏳ |
 | 32 | Auto-persist measured→profile proposal | ⏳ |
 | 33 | Prompt Coach soft-warnings no Image Studio | ⏳ |
