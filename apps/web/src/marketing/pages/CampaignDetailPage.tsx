@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marketingApi, ApiError, toMessage } from '../api'
 import { setActiveBrand } from '../activeBrand'
+import { CampaignLifecyclePanel, MeasuredProfileProposal } from '../campaign-lifecycle'
 import { Link } from '../routes'
 import type { Campaign, CampaignCreativeVariant, CampaignPlacement, CampaignPlan, CampaignPost, CampaignPlacementPreset, GenerationAspectRatio } from '../types'
 import { Button, InlineError, PageHeader, Segmented, Skeleton, type Notify } from '../ui'
@@ -754,6 +755,20 @@ export function CampaignDetailPage({ campaignId, notify }: { campaignId: string;
       />
       {error ? <InlineError message={error} retry={hasPlan ? load : undefined} /> : null}
       {bulkGenerating ? <div className="mk-bulk-progress" role="status"><span><Sparkles /></span><span><strong>Gerando os criativos</strong><small>{bulkProgress ? `${bulkProgress.completed} de ${bulkProgress.total} criativos concluídos.` : 'Preparando a geração.'}</small></span></div> : null}
+
+      <CampaignLifecyclePanel
+        campaignId={campaign.id}
+        lifecycle={campaign.lifecycle}
+        notify={notify}
+        onAdvanced={(lifecycle) => setCampaign((current) => (current ? { ...current, lifecycle } : current))}
+      />
+
+      <MeasuredProfileProposal
+        campaignId={campaign.id}
+        brandId={campaign.brandId}
+        lifecycle={campaign.lifecycle}
+        notify={notify}
+      />
 
       {generating ? (
         <section className="mk-generation-state mk-reveal" aria-live="polite">

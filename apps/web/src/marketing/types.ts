@@ -10,6 +10,7 @@ import type {
   BrandResearchStage,
   BrandResearchStatus,
   BrandResearchStreamEvent,
+  FormaCampaignLifecycle,
 } from '@forma/contracts'
 
 export type {
@@ -215,6 +216,8 @@ export type Campaign = {
   frequency?: string
   notes?: string
   status?: string
+  /** Forma performance lifecycle — orthogonal to planning `status`. */
+  lifecycle?: FormaCampaignLifecycle
   assetIds?: string[]
   resources?: CampaignResource[]
   assets?: CampaignAsset[]

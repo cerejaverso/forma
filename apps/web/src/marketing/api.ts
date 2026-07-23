@@ -3,10 +3,13 @@ import type {
   BastidorStatus,
   BrandProfile,
   BrandProfileDraft,
+  BrandProfileEvidenceSample,
+  BrandProfileStatus,
   CampaignCreateRequest,
   ContentFormat,
   ContentFunction,
   ContentPiece,
+  FormaCampaignLifecycle,
   IgAudit,
   IgAuditDraft,
   IgAuditStatus,
@@ -67,6 +70,51 @@ export class StreamDisconnectedError extends Error {
   constructor(message = 'A conexão ao vivo caiu, mas a pesquisa pode continuar em segundo plano.') {
     super(message)
     this.name = 'StreamDisconnectedError'
+  }
+}
+
+/** Body for POST /api/campaigns/:id/lifecycle/measured-profile-update */
+export type MeasuredProfileUpdateInput = {
+  measuredAt?: string
+  source?: 'manual' | 'meta_insights'
+  metrics?: {
+    impressions?: number
+    reach?: number
+    clicks?: number
+    spend?: number
+    ctr?: number
+    conversions?: number
+  }
+  observations?: string[]
+  patternsObserved?: string[]
+  evidenceId?: string
+}
+
+/** Proposal-only response — never auto-persists Brand Profile. */
+export type MeasuredProfileUpdateResult = {
+  campaignId: string
+  brandId: string
+  lifecycle: FormaCampaignLifecycle
+  persisted: boolean
+  proposal: {
+    proposedStatus: Extract<BrandProfileStatus, 'provisional'>
+    previousVersion: number
+    nextVersion: number
+    previousProfileStatus: BrandProfileStatus
+    proposedEvidence: BrandProfileEvidenceSample[]
+    mergedEvidence: BrandProfileEvidenceSample[]
+    repertoireNotesDraft: string
+    notes: string[]
+    evidenceDiff: {
+      addedIds: string[]
+      updatedIds: string[]
+      preservedIds: string[]
+    }
+    draftPatch: {
+      brandId: string
+      evidenceSamples: BrandProfileEvidenceSample[]
+      repertoireNotes: string
+    }
   }
 }
 
@@ -335,6 +383,19 @@ export const marketingApi = {
       method: 'POST',
       body: JSON.stringify(input),
     }))
+  },
+
+  /** Avança um passo no ciclo Forma: draft → exported → published → measured. */
+  async advanceCampaignLifecycle(id: string, to: Exclude<FormaCampaignLifecycle, 'draft'>) {
+    return request<{
+      campaignId: string
+      from: FormaCampaignLifecycle
+      to: FormaCampaignLifecycle
+      lifecycle: FormaCampaignLifecycle
+    }>(`/api/campaigns/${id}/lifecycle`, {
+      method: 'PATCH',
+      body: JSON.stringify({ to }),
+    })
   },
 
   async generateCampaign(id: string) {
@@ -678,6 +739,17 @@ export const marketingApi = {
     await request<{ ok: true }>(`/api/brands/${brandId}/ig-audits/${auditId}`, {
       method: 'DELETE',
     })
+  },
+
+  /** Proposal only — does not write Brand Profile until the client upserts after review. */
+  async measuredProfileUpdate(campaignId: string, input: MeasuredProfileUpdateInput = {}) {
+    return request<MeasuredProfileUpdateResult>(
+      `/api/campaigns/${campaignId}/lifecycle/measured-profile-update`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    )
   },
 }
 
