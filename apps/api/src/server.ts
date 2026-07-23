@@ -11,6 +11,7 @@ import {
 import { createDatabase, migrateDatabase } from './database.js'
 import { createOpenAIClient, createOpenAIImageService } from './image-service.js'
 import { createOpenAILogoDescribeService } from './logo-describe-service.js'
+import { createGraphAdsLibraryClient } from './meta/graph-ads-library-client.js'
 import { createGraphInsightsClient } from './meta/graph-insights-client.js'
 
 function readInteger(name: string, fallback: number, minimum: number, maximum: number) {
@@ -112,6 +113,7 @@ async function main() {
     brandResearchService,
     logoDescribeService,
     insightsClient: createGraphInsightsClient(),
+    adsLibraryClient: createGraphAdsLibraryClient(),
     allowedOrigins: readAllowedOrigins(production),
     production,
     generationRateLimit: {

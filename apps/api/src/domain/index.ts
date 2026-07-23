@@ -159,6 +159,7 @@ export type {
   AdsLibraryClient,
   RateLimitDecision,
 } from '../meta/ads-library-client.js'
+export { createGraphAdsLibraryClient } from '../meta/graph-ads-library-client.js'
 
 export { searchAndImportAdsLibrary } from '../meta/ads-library-search.js'
 export type {

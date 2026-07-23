@@ -9,7 +9,7 @@ Repo **local-only**. Trabalhar **direto em `main`**. Orquestrador implementa **u
 | 01–22 | Waves 1–3 core + Coach interno + lifecycle UI | ✅ |
 | 23 | Real Marketing API Insights client + wire server | ✅ |
 | 24 | OAuth code→token exchange (+ asset discovery) | ✅ |
-| 25 | Real Ad Library HTTP client + wire server | ⏳ |
+| 25 | Real Ad Library HTTP client + wire server | ✅ |
 | 26 | Ad Library search UI + coverage badges | ⏳ |
 | 27 | Brand Profile full block editor | ⏳ |
 | 28 | Profile version history + diff | ⏳ |
