@@ -11,7 +11,7 @@ describe('database migrations', () => {
       'SELECT version FROM schema_migrations ORDER BY version',
     )
     const applied = versions.rows.map((row) => rowNumber(row, 'version'))
-    assert.deepEqual(applied, [1, 2, 3, 4, 5, 6, 7, 8, 9])
+    assert.deepEqual(applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
 
     const tables = await database.execute(
       `SELECT name FROM sqlite_master
@@ -68,7 +68,7 @@ describe('database migrations', () => {
       'SELECT version FROM schema_migrations ORDER BY version',
     )
     const applied = versions.rows.map((row) => rowNumber(row, 'version'))
-    assert.deepEqual(applied, [1, 2, 3, 4, 5, 6, 7, 8, 9])
+    assert.deepEqual(applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
 
     const tables = await database.execute(
       `SELECT name FROM sqlite_master
@@ -107,5 +107,28 @@ describe('database migrations', () => {
         'persona_maps_brand_id_idx',
       ],
     )
+  })
+
+  it('applies ig audit DDL as schema version 10', async () => {
+    const database = createDatabase({ url: ':memory:' })
+    await migrateDatabase(database)
+
+    const versions = await database.execute(
+      'SELECT version FROM schema_migrations ORDER BY version',
+    )
+    const applied = versions.rows.map((row) => rowNumber(row, 'version'))
+    assert.deepEqual(applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+
+    const tables = await database.execute(
+      `SELECT name FROM sqlite_master
+       WHERE type = 'table' AND name = 'ig_audits'`,
+    )
+    assert.equal(tables.rows.length, 1)
+
+    const indexes = await database.execute(
+      `SELECT name FROM sqlite_master
+       WHERE type = 'index' AND name = 'ig_audits_brand_status_idx'`,
+    )
+    assert.equal(indexes.rows.length, 1)
   })
 })
