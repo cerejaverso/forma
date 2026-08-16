@@ -3,25 +3,35 @@ import {
   ArrowRight,
   Check,
   Globe2,
-  Palette,
-  Plus,
+  Link2,
   Save,
   Search,
-  Sparkles,
-  Trash2,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { BrandLogoStudio, type PendingLogo } from '../BrandLogoStudio'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import type { MetaConnection } from '@forma/contracts'
+import { applyBrandFromResearch } from '../applyBrandFromResearch'
 import { BrandResearchPanel } from '../BrandResearchPanel'
 import { marketingApi, isStreamDisconnectedError, toMessage } from '../api'
 import { setActiveBrand } from '../activeBrand'
 import { isBrandApproved } from '../brandHelpers'
 import { watchBrandResearch } from '../brandResearchMonitor'
-import { prepareAsset } from '../files'
+import { seedPersonasFromResearch } from '../content-studio/seedPersonasFromResearch'
+import {
+  metaOAuthRedirectUri,
+  saveMetaOAuthReturn,
+  takeMetaEnrichmentNotice,
+} from '../identity/metaOAuthSession'
+import { SocialProfilesField } from '../SocialProfilesField'
+import {
+  emptySocialProfiles,
+  isHttpUrl,
+  profilesToSocialLinks,
+  socialLinksToProfiles,
+  validateSocialProfiles,
+  type SocialProfileValues,
+} from '../socialProfiles'
 import { Link, navigate, setNavigationGuard } from '../routes'
 import {
-  CHANNELS,
-  type Asset,
   type BrandInput,
   type BrandResearchReport,
   type BrandResearchSnapshot,
@@ -29,13 +39,10 @@ import {
   type BrandResearchStage,
   type BrandResearchStreamEvent,
 } from '../types'
-import { Button, ChannelPicker, Field, InlineError, Input, PageHeader, Skeleton, Textarea, type Notify } from '../ui'
+import { Button, Field, InlineError, Input, PageHeader, Skeleton, Textarea, type Notify } from '../ui'
 
 const formSteps = [
-  { label: 'Essencial', description: 'Fundação e presença' },
-  { label: 'Público & voz', description: 'Pessoas e linguagem' },
-  { label: 'Identidade', description: 'Cores e assinaturas' },
-  { label: 'Canais & revisão', description: 'Operação e conferência' },
+  { label: 'Semente', description: 'Nome e presença pública' },
 ] as const
 
 const steps = [
@@ -43,7 +50,7 @@ const steps = [
   { label: 'Pesquisa', description: 'Relatório da marca' },
 ] as const
 
-const finalFormStep = formSteps.length - 1
+const seedStep = 0
 const researchStep = steps.length - 1
 
 const emptyResearch: BrandResearchSnapshot = {
@@ -73,21 +80,6 @@ const emptyLiveResearch: LiveResearch = {
   batches: [],
 }
 
-const paletteSuggestions = [
-  '#8F6CFF',
-  '#F06F5B',
-  '#F5EADD',
-  '#2A1833',
-  '#BCE6CD',
-  '#E8B84A',
-  '#396A93',
-  '#D98FB3',
-  '#315C4D',
-  '#E9D5C0',
-  '#5A4A78',
-  '#D9E6F2',
-]
-
 const emptyBrand: BrandInput = {
   name: '',
   website: '',
@@ -108,48 +100,16 @@ const emptyBrand: BrandInput = {
   timezone: 'America/Sao_Paulo',
   channels: [],
   defaultCta: '',
-  palette: ['#8F6CFF', '#F06F5B', '#F5EADD'],
+  palette: [],
 }
 
-function listToText(value?: string[]) {
-  return value?.join(', ') ?? ''
-}
-
-function linesToText(value?: string[]) {
-  return value?.join('\n') ?? ''
-}
-
-function textToList(value: string) {
-  return [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))]
-}
-
-function textToLines(value: string) {
-  return [...new Set(value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean))]
-}
-
-function isHttpUrl(value: string) {
-  try {
-    const url = new URL(value)
-    return url.protocol === 'http:' || url.protocol === 'https:'
-  } catch {
-    return false
-  }
-}
-
-async function fetchSavedLogos(brandId: string) {
-  const assets = await marketingApi.assets(brandId)
-  return assets.filter((asset) => asset.kind === 'logo' || asset.kind === 'logo-variation')
+function afterApprovePath(brandId: string) {
+  return `/app/brands/${brandId}/edit#conteudo`
 }
 
 export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: string; initialStep?: 'research'; notify: Notify }) {
   const [form, setForm] = useState<BrandInput>(emptyBrand)
-  const [preferredTerms, setPreferredTerms] = useState('')
-  const [forbiddenTerms, setForbiddenTerms] = useState('')
-  const [socialLinks, setSocialLinks] = useState('')
-  const [pendingLogos, setPendingLogos] = useState<PendingLogo[]>([])
-  const [savedLogos, setSavedLogos] = useState<Asset[]>([])
-  const [loadingSavedLogos, setLoadingSavedLogos] = useState(Boolean(brandId))
-  const [savedLogosError, setSavedLogosError] = useState('')
+  const [socialProfiles, setSocialProfiles] = useState<SocialProfileValues>(() => emptySocialProfiles())
   const [loading, setLoading] = useState(Boolean(brandId))
   const [saving, setSaving] = useState(false)
   const [researching, setResearching] = useState(false)
@@ -160,12 +120,53 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
   const [research, setResearch] = useState<BrandResearchSnapshot>(emptyResearch)
   const [liveResearch, setLiveResearch] = useState<LiveResearch>(emptyLiveResearch)
   const [error, setError] = useState('')
-  const [step, setStep] = useState(initialStep === 'research' ? researchStep : 0)
-  const [furthestStep, setFurthestStep] = useState(brandId ? steps.length - 1 : 0)
+  const [metaConnection, setMetaConnection] = useState<MetaConnection | null>(null)
+  const [metaConnecting, setMetaConnecting] = useState(false)
+  const [metaNotice, setMetaNotice] = useState<string | null>(null)
+  const [step, setStep] = useState(initialStep === 'research' ? researchStep : seedStep)
+  const [furthestStep, setFurthestStep] = useState(brandId ? researchStep : seedStep)
   const stepPanel = useRef<HTMLElement>(null)
   const lastRenderedStep = useRef(step)
   const autoResearchStarted = useRef(false)
   const effectiveBrandId = brandId ?? savedBrandId
+  const metaConnected = metaConnection?.status === 'connected'
+  const metaHandle = metaConnection?.assets.igUsername
+    ? `@${metaConnection.assets.igUsername.replace(/^@+/, '')}`
+    : metaConnection?.assets.pageName ?? null
+
+  const applyLoadedBrand = useCallback((loaded: Awaited<ReturnType<typeof marketingApi.brand>>) => {
+    setActiveBrand({
+      id: loaded.id,
+      name: loaded.name,
+      researchStatus: loaded.research?.status,
+      researchReviewStatus: loaded.research?.reviewStatus,
+    })
+    setForm({
+      name: loaded.name ?? '',
+      website: loaded.website ?? '',
+      socialLinks: loaded.socialLinks ?? [],
+      description: loaded.description ?? '',
+      industry: loaded.industry ?? '',
+      audience: loaded.audience ?? '',
+      offer: loaded.offer ?? '',
+      voice: loaded.voice ?? '',
+      differentiators: loaded.differentiators ?? '',
+      proofPoints: loaded.proofPoints ?? '',
+      visualStyle: loaded.visualStyle ?? '',
+      guardrails: loaded.guardrails ?? '',
+      preferredTerms: loaded.preferredTerms ?? [],
+      forbiddenTerms: loaded.forbiddenTerms ?? [],
+      country: loaded.country ?? 'Brasil',
+      language: loaded.language ?? 'Português (Brasil)',
+      timezone: loaded.timezone ?? 'America/Sao_Paulo',
+      channels: loaded.channels ?? [],
+      defaultCta: loaded.defaultCta ?? '',
+      palette: loaded.palette ?? [],
+    })
+    setSocialProfiles(socialLinksToProfiles(loaded.socialLinks))
+    setResearch(loaded.research ?? emptyResearch)
+    setSavedBrandId(loaded.id)
+  }, [])
 
   useEffect(() => {
     if (!brandId) return
@@ -175,43 +176,37 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
           navigate(`/app/brands/${loaded.id}`, true)
           return
         }
-        setActiveBrand({
-          id: loaded.id,
-          name: loaded.name,
-          researchStatus: loaded.research?.status,
-          researchReviewStatus: loaded.research?.reviewStatus,
-        })
-        setForm({
-          name: loaded.name ?? '',
-          website: loaded.website ?? '',
-          socialLinks: loaded.socialLinks ?? [],
-          description: loaded.description ?? '',
-          industry: loaded.industry ?? '',
-          audience: loaded.audience ?? '',
-          offer: loaded.offer ?? '',
-          voice: loaded.voice ?? '',
-          differentiators: loaded.differentiators ?? '',
-          proofPoints: loaded.proofPoints ?? '',
-          visualStyle: loaded.visualStyle ?? '',
-          guardrails: loaded.guardrails ?? '',
-          preferredTerms: loaded.preferredTerms ?? [],
-          forbiddenTerms: loaded.forbiddenTerms ?? [],
-          country: loaded.country ?? 'Brasil',
-          language: loaded.language ?? 'Português (Brasil)',
-          timezone: loaded.timezone ?? 'America/Sao_Paulo',
-          channels: loaded.channels ?? [],
-          defaultCta: loaded.defaultCta ?? '',
-          palette: loaded.palette?.length ? loaded.palette : emptyBrand.palette,
-        })
-        setPreferredTerms(listToText(loaded.preferredTerms))
-        setForbiddenTerms(listToText(loaded.forbiddenTerms))
-        setSocialLinks(linesToText(loaded.socialLinks))
-        setResearch(loaded.research ?? emptyResearch)
-        setSavedBrandId(loaded.id)
+        applyLoadedBrand(loaded)
+        const notice = takeMetaEnrichmentNotice(loaded.id)
+        if (notice?.applied.length) {
+          setMetaNotice(
+            notice.llmUsed
+              ? 'Meta conectada. Bio, site e sinais da conta já entraram na semente — a pesquisa usa isso.'
+              : 'Meta conectada. Puxamos o que deu da conta — a pesquisa sai mais afiada.',
+          )
+        }
       })
       .catch((loadError) => setError(toMessage(loadError)))
       .finally(() => setLoading(false))
-  }, [brandId, initialStep])
+  }, [applyLoadedBrand, brandId, initialStep])
+
+  useEffect(() => {
+    if (!effectiveBrandId) {
+      setMetaConnection(null)
+      return
+    }
+    let cancelled = false
+    void marketingApi.metaConnection(effectiveBrandId)
+      .then((connection) => {
+        if (!cancelled) setMetaConnection(connection)
+      })
+      .catch(() => {
+        if (!cancelled) setMetaConnection(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [effectiveBrandId])
 
   useEffect(() => {
     if (!reportDirty) return
@@ -251,21 +246,6 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
   }, [effectiveBrandId, research.status, researching])
 
   useEffect(() => {
-    if (!brandId) return
-    let active = true
-    fetchSavedLogos(brandId)
-      .then((assets) => {
-        if (!active) return
-        setSavedLogos(assets)
-        setSavedLogosError('')
-      })
-      .catch((loadError) => { if (active) setSavedLogosError(toMessage(loadError)) })
-      .finally(() => { if (active) setLoadingSavedLogos(false) })
-
-    return () => { active = false }
-  }, [brandId])
-
-  useEffect(() => {
     if (!stepPanel.current) return
     stepPanel.current.focus({ preventScroll: true })
     if (lastRenderedStep.current === step) return
@@ -276,57 +256,23 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
 
   const set = <K extends keyof BrandInput>(key: K, value: BrandInput[K]) => setForm((current) => ({ ...current, [key]: value }))
 
-  const completion = useMemo(() => {
-    const entries = [
-      form.name,
-      form.website,
-      form.description,
-      form.industry,
-      form.audience,
-      form.offer,
-      form.voice,
-      form.defaultCta,
-      form.channels?.length,
-      form.palette?.length,
-      textToLines(socialLinks).length,
-      savedLogos.length + pendingLogos.length,
-    ]
-    return Math.round((entries.filter(Boolean).length / entries.length) * 100)
-  }, [form, pendingLogos.length, savedLogos.length, socialLinks])
-
-  const principalLogoId = useMemo(() => savedLogos.find((asset) => asset.kind === 'logo')?.id ?? savedLogos[0]?.id, [savedLogos])
-  const orderedSavedLogos = useMemo(() => [...savedLogos].sort((left, right) => {
-    if (left.id === principalLogoId) return -1
-    if (right.id === principalLogoId) return 1
-    return 0
-  }), [principalLogoId, savedLogos])
-
-  const addPaletteColor = () => {
-    const palette = form.palette ?? []
-    if (palette.length >= 12) return
-    const nextColor = paletteSuggestions.find((color) => !palette.some((entry) => entry.toUpperCase() === color))
-    if (nextColor) set('palette', [...palette, nextColor])
-  }
-
-  const validateStep = (targetStep: number) => {
+  const validateSeed = () => {
     let message = ''
-    const publicProfiles = textToLines(socialLinks)
+    const publicProfiles = profilesToSocialLinks(socialProfiles)
+    const website = form.website?.trim() ?? ''
+    const description = (form.description ?? '').trim()
+    const socialError = validateSocialProfiles(socialProfiles)
 
-    if (targetStep === 0) {
-      if (form.name.trim().length < 2) message = 'Informe o nome da marca com pelo menos 2 caracteres.'
-      else if (form.website?.trim() && !isHttpUrl(form.website.trim())) message = 'Use a URL completa do site, começando com http:// ou https://.'
-      else if (publicProfiles.length > 8) message = 'Adicione no máximo 8 perfis públicos.'
-      else if (publicProfiles.some((url) => !isHttpUrl(url))) message = 'Confira os perfis públicos: cada linha precisa ter uma URL completa.'
-      else if ((form.description ?? '').trim().length < 10) message = 'Conte um pouco mais sobre a marca — use pelo menos 10 caracteres.'
-    }
-
-    if (targetStep === 2) {
-      const palette = (form.palette ?? []).map((color) => color.toUpperCase())
-      if (new Set(palette).size !== palette.length) message = 'Remova cores repetidas antes de continuar.'
-    }
-
-    if (targetStep === 3 && !form.channels?.length) {
-      message = 'Escolha pelo menos um canal prioritário.'
+    if (form.name.trim().length < 2) {
+      message = 'Informe o nome da marca com pelo menos 2 caracteres.'
+    } else if (website && !isHttpUrl(website)) {
+      message = 'Use a URL completa do site, começando com http:// ou https://.'
+    } else if (socialError) {
+      message = socialError
+    } else if (!website && publicProfiles.length === 0 && description.length < 10) {
+      message = 'Informe o site, um perfil público ou uma descrição curta para a pesquisa ter ponto de partida.'
+    } else if (description.length > 0 && description.length < 10) {
+      message = 'Se incluir descrição, use pelo menos 10 caracteres.'
     }
 
     setError(message)
@@ -334,20 +280,13 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
     return !message
   }
 
-  const continueWizard = () => {
-    if (!validateStep(step)) return
-    const nextStep = Math.min(step + 1, finalFormStep)
-    setFurthestStep((current) => Math.max(current, nextStep))
-    setStep(nextStep)
-  }
-
   const goToStep = (nextStep: number) => {
     if (reportDirty && nextStep !== researchStep) {
-      notify('Salve ou aprove as alterações do relatório antes de revisar o formulário.', 'error')
+      notify('Salve ou aprove as alterações do relatório antes de revisar a semente.', 'error')
       return
     }
     if (nextStep > furthestStep) return
-    if (nextStep > step && !validateStep(step)) return
+    if (nextStep > step && step === seedStep && !validateSeed()) return
     setError('')
     setStep(nextStep)
   }
@@ -470,7 +409,6 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
       })
     } catch (researchError) {
       if (isStreamDisconnectedError(researchError)) {
-        // Keep status=running; global monitor + local poll recover the persisted report.
         setResearch((current) => ({
           ...current,
           status: 'running',
@@ -552,14 +490,38 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
         report,
       )
       setResearch(next)
+      const approvedReport = next.report ?? report
+      const patch = applyBrandFromResearch(form, approvedReport)
+      const merged: BrandInput = {
+        ...form,
+        ...patch,
+        socialLinks: profilesToSocialLinks(socialProfiles),
+      }
+      try {
+        await marketingApi.updateBrand(effectiveBrandId, merged)
+        setForm(merged)
+      } catch {
+        // Pesquisa já aprovada — campos da marca podem ser preenchidos depois em Settings.
+      }
+      let personaCount = 0
+      try {
+        const personas = await seedPersonasFromResearch(effectiveBrandId, approvedReport)
+        personaCount = personas.length
+      } catch {
+        // Personas podem ser sugeridas depois na aba Personas.
+      }
       setActiveBrand({
         id: effectiveBrandId,
         name: form.name,
         researchStatus: next.status,
         researchReviewStatus: next.reviewStatus,
       })
-      notify('Relatório aprovado. A marca está pronta para orientar campanhas.')
-      navigate(`/app/brands/${effectiveBrandId}`, true)
+      notify(
+        personaCount > 0
+          ? `Pesquisa aprovada. ${personaCount} persona${personaCount === 1 ? '' : 's'} sugerida${personaCount === 1 ? '' : 's'} — revise o ICP.`
+          : 'Pesquisa aprovada. Revise o contexto e as personas da marca.',
+      )
+      navigate(afterApprovePath(effectiveBrandId), true)
     } catch (approveError) {
       const message = toMessage(approveError)
       notify(message, 'error')
@@ -573,63 +535,74 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
     setReportDirty(dirty)
   }, [])
 
+  const buildSeedPayload = (): BrandInput => ({
+    ...form,
+    socialLinks: profilesToSocialLinks(socialProfiles),
+    preferredTerms: form.preferredTerms ?? [],
+    forbiddenTerms: form.forbiddenTerms ?? [],
+  })
+
+  const persistSeed = async () => {
+    const payload = buildSeedPayload()
+    const targetId = brandId ?? savedBrandId
+    const saved = targetId
+      ? await marketingApi.updateBrand(targetId, payload)
+      : await marketingApi.createBrand(payload)
+    setSavedBrandId(saved.id)
+    setActiveBrand({
+      id: saved.id,
+      name: saved.name,
+      researchStatus: saved.research?.status,
+      researchReviewStatus: saved.research?.reviewStatus,
+    })
+    return saved
+  }
+
+  const connectMetaFromSeed = async () => {
+    if (!validateSeed()) return
+    setMetaConnecting(true)
+    setError('')
+    try {
+      const saved = await persistSeed()
+      if (window.location.pathname !== `/app/brands/${saved.id}`) {
+        // Keep the URL on the brand before leaving for Meta.
+        window.history.replaceState({}, '', `/app/brands/${saved.id}`)
+      }
+      const redirectUri = metaOAuthRedirectUri()
+      const started = await marketingApi.startMetaOAuth(saved.id, { redirectUri })
+      saveMetaOAuthReturn({
+        brandId: saved.id,
+        state: started.state,
+        redirectUri,
+        returnPath: `/app/brands/${saved.id}`,
+      })
+      setMetaConnection(started.connection)
+      window.location.assign(started.authorizationUrl)
+    } catch (connectError) {
+      setError(toMessage(connectError))
+      notify(toMessage(connectError), 'error')
+      setMetaConnecting(false)
+    }
+  }
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (step < finalFormStep) {
-      continueWizard()
-      return
-    }
-    if (step !== finalFormStep) return
-
-    for (const targetStep of [0, 2, 3]) {
-      if (!validateStep(targetStep)) {
-        setStep(targetStep)
-        return
-      }
-    }
+    if (step !== seedStep) return
+    if (!validateSeed()) return
 
     setSaving(true)
     setError('')
     try {
-      const payload: BrandInput = {
-        ...form,
-        socialLinks: textToLines(socialLinks),
-        preferredTerms: textToList(preferredTerms),
-        forbiddenTerms: textToList(forbiddenTerms),
-      }
-      const saved = brandId
-        ? await marketingApi.updateBrand(brandId, payload)
-        : await marketingApi.createBrand(payload)
-      const hasPrincipalLogo = savedLogos.some((asset) => asset.kind === 'logo')
-      const createdLogos = await Promise.all(pendingLogos.map(async (item, index) => {
-        const prepared = await prepareAsset(
-          item.file,
-          !hasPrincipalLogo && index === 0 ? 'logo' : 'logo-variation',
-          item.notes.trim() || 'Variação oficial da marca. Descreva quando usar esta versão.',
-        )
-        return marketingApi.createAsset(saved.id, {
-          ...prepared,
-          name: item.name.trim() || prepared.name,
-        })
-      }))
-      setPendingLogos([])
-      try {
-        setSavedLogos(await fetchSavedLogos(saved.id))
-        setSavedLogosError('')
-      } catch (loadError) {
-        setSavedLogos((current) => [...createdLogos, ...current])
-        setSavedLogosError(toMessage(loadError))
-      }
-      setActiveBrand({
-        id: saved.id,
-        name: saved.name,
-        researchStatus: 'running',
-        researchReviewStatus: 'pending',
-      })
-      setSavedBrandId(saved.id)
+      const saved = await persistSeed()
       setFurthestStep(researchStep)
       setStep(researchStep)
-      notify(brandId ? 'Contexto atualizado. Agora vamos renovar a pesquisa.' : 'Marca criada. Agora vamos ampliar esse contexto.')
+      notify(
+        metaConnected
+          ? 'Semente pronta. Pesquisa com sinais da Meta conectada.'
+          : brandId
+            ? 'Semente atualizada. Renovando a pesquisa.'
+            : 'Marca criada. Iniciando a pesquisa.',
+      )
       const researchPath = `/app/brands/${saved.id}/research`
       if (window.location.pathname === researchPath) {
         autoResearchStarted.current = true
@@ -647,19 +620,18 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
 
   if (loading) return <div className="mk-page"><Skeleton rows={8} /></div>
 
-  const totalLogoCount = savedLogos.length + pendingLogos.length
   const dossierOnly = research.reviewStatus === 'approved' && step === researchStep
 
   return (
     <form className="mk-page mk-wizard mk-brand-wizard" onSubmit={submit} noValidate>
       <PageHeader
         eyebrow={dossierOnly ? undefined : brandId ? 'Configurar marca' : 'Nova marca'}
-        title={dossierOnly ? (form.name || 'Pesquisa da marca') : brandId ? `Complete ${form.name || 'sua marca'}.` : 'Dê contexto à sua marca.'}
+        title={dossierOnly ? (form.name || 'Pesquisa da marca') : brandId ? `Continue ${form.name || 'sua marca'}.` : 'Comece pela presença pública.'}
         description={dossierOnly
           ? undefined
-          : 'Registre o essencial. A pesquisa pública amplia esse contexto para campanhas e criativos.'}
+          : 'Nome e presença pública bastam. Conectar a Meta é opcional — e deixa a pesquisa mais precisa.'}
         actions={dossierOnly && brandId ? (
-          <Link href={`/app/brands/${brandId}`} className="mk-button mk-button--secondary"><ArrowLeft /><span>Voltar à marca</span></Link>
+          <Link href={afterApprovePath(brandId)} className="mk-button mk-button--secondary"><ArrowLeft /><span>Revisar personas</span></Link>
         ) : undefined}
       />
 
@@ -673,7 +645,7 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
           aria-valuenow={step + 1}
           aria-valuetext={`Etapa ${step + 1} de ${steps.length}: ${steps[step].label}`}
         >
-          <span style={{ width: `${((step + 1) / steps.length) * 100}%` }} />
+          <span style={{ ['--mk-progress' as string]: String((step + 1) / steps.length) }} />
         </div>
         <ol>
           {steps.map((item, index) => {
@@ -698,153 +670,86 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
 
       {error ? <div className="mk-wizard-error"><InlineError message={error} /></div> : null}
 
-      {step === 0 ? (
-        <section ref={stepPanel} tabIndex={-1} className="mk-wizard-panel mk-brand-panel mk-reveal" aria-labelledby="brand-step-1-title">
+      {step === seedStep ? (
+        <section ref={stepPanel} tabIndex={-1} className="mk-wizard-panel mk-brand-panel mk-reveal" aria-labelledby="brand-seed-title">
           <div className="mk-wizard-panel__heading">
-            <p className="mk-eyebrow">01 · Essencial</p>
-            <h2 id="brand-step-1-title">Comece pelo que a marca é.</h2>
-            <p>O suficiente para reconhecer a empresa, entender sua oferta e encontrar sua presença pública.</p>
+            <p className="mk-eyebrow">Semente</p>
+            <h2 id="brand-seed-title">O mínimo para a pesquisa encontrar a marca.</h2>
+            <p>Público, voz, canais e personas vêm da pesquisa — você só revisa o que estiver errado.</p>
           </div>
           <div className="mk-wizard-fields">
             <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
-              <Field label="Nome da marca" hint="Use o nome como ele aparece para o público." required><Input value={form.name} onChange={(event) => set('name', event.target.value)} placeholder="Ex.: Aurora Café" required /></Field>
-              <Field label="Site" hint="Use a URL completa para contextualizar produtos e posicionamento."><span className="mk-input-with-icon"><Globe2 aria-hidden="true" /><Input type="url" value={form.website} onChange={(event) => set('website', event.target.value)} placeholder="https://sua-marca.com" /></span></Field>
+              <Field label="Nome da marca" hint="Como o público reconhece a marca." required>
+                <Input value={form.name} onChange={(event) => set('name', event.target.value)} placeholder="Ex.: Aurora Café" required />
+              </Field>
+              <Field label="Site" hint="URL completa — ponto de partida da pesquisa.">
+                <span className="mk-input-with-icon"><Globe2 aria-hidden="true" /><Input type="url" value={form.website} onChange={(event) => set('website', event.target.value)} placeholder="https://sua-marca.com" /></span>
+              </Field>
             </div>
-            <Field label="Perfis públicos" hint="Uma URL por linha, até 8. Somente conteúdo publicamente acessível será considerado."><Textarea rows={3} value={socialLinks} onChange={(event) => setSocialLinks(event.target.value)} placeholder={'https://instagram.com/sua-marca\nhttps://linkedin.com/company/sua-marca'} /></Field>
+            <div>
+              <p className="mk-field__label">Perfis públicos</p>
+              <SocialProfilesField
+                value={socialProfiles}
+                onChange={setSocialProfiles}
+                hint="Informe a URL de cada rede. Só conteúdo público entra na pesquisa."
+              />
+            </div>
             <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
-              <Field label="Segmento"><Input value={form.industry} onChange={(event) => set('industry', event.target.value)} placeholder="Ex.: beleza limpa, SaaS B2B" /></Field>
-              <Field label="Oferta principal"><Input value={form.offer} onChange={(event) => set('offer', event.target.value)} placeholder="O produto ou transformação central" /></Field>
+              <Field label="Segmento" hint="Opcional — ajuda a pesquisa a afinar.">
+                <Input value={form.industry} onChange={(event) => set('industry', event.target.value)} placeholder="Ex.: beleza limpa, SaaS B2B" />
+              </Field>
+              <Field label="Oferta" hint="Opcional.">
+                <Input value={form.offer} onChange={(event) => set('offer', event.target.value)} placeholder="Produto ou transformação central" />
+              </Field>
             </div>
-            <Field label="Descrição" hint="Explique como se estivesse apresentando a marca a uma pessoa inteligente que ainda não a conhece." required><Textarea rows={5} value={form.description} onChange={(event) => set('description', event.target.value)} placeholder="O que a marca faz, por que existe e o que a torna diferente?" required /></Field>
-          </div>
-        </section>
-      ) : null}
-
-      {step === 1 ? (
-        <section ref={stepPanel} tabIndex={-1} className="mk-wizard-panel mk-brand-panel mk-reveal" aria-labelledby="brand-step-2-title">
-          <div className="mk-wizard-panel__heading">
-            <p className="mk-eyebrow">02 · Público & voz</p>
-            <h2 id="brand-step-2-title">Para quem — e de que jeito?</h2>
-            <p>Descreva as pessoas e o tom. O agente pode completar lacunas depois, sem apagar o que é próprio da marca.</p>
-          </div>
-          <div className="mk-wizard-fields">
-            <Field label="Público prioritário"><Textarea rows={4} value={form.audience} onChange={(event) => set('audience', event.target.value)} placeholder="Momento de vida, dores, desejos e objeções desse público." /></Field>
-            <Field label="Voz da marca"><Textarea rows={4} value={form.voice} onChange={(event) => set('voice', event.target.value)} placeholder="Ex.: próxima e segura; frases curtas; inteligente sem soar acadêmica." /></Field>
-            <Field label="CTA preferencial"><Input value={form.defaultCta} onChange={(event) => set('defaultCta', event.target.value)} placeholder="Ex.: Descubra a coleção" /></Field>
-            <details className="mk-advanced-fields mk-brand-disclosure">
-              <summary><span><strong>Vocabulário, provas e diferenciais</strong><small>Refine o contexto quando houver orientações específicas</small></span><Plus aria-hidden="true" /></summary>
-              <div className="mk-brand-disclosure__content">
-                <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
-                  <Field label="Palavras que soam como a marca" hint="Separe por vírgulas."><Input value={preferredTerms} onChange={(event) => setPreferredTerms(event.target.value)} placeholder="descoberta, ritual, simples" /></Field>
-                  <Field label="Palavras e promessas proibidas" hint="Separe por vírgulas."><Input value={forbiddenTerms} onChange={(event) => setForbiddenTerms(event.target.value)} placeholder="milagre, imperdível, garantido" /></Field>
-                </div>
-                <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
-                  <Field label="Diferenciais"><Textarea rows={4} value={form.differentiators} onChange={(event) => set('differentiators', event.target.value)} placeholder="O que esta marca oferece ou faz de um jeito próprio?" /></Field>
-                  <Field label="Provas e pontos de confiança"><Textarea rows={4} value={form.proofPoints} onChange={(event) => set('proofPoints', event.target.value)} placeholder="Dados, depoimentos, certificações ou fatos verificáveis." /></Field>
-                </div>
-              </div>
-            </details>
-          </div>
-        </section>
-      ) : null}
-
-      {step === 2 ? (
-        <section ref={stepPanel} tabIndex={-1} className="mk-wizard-panel mk-brand-panel mk-reveal" aria-labelledby="brand-step-3-title">
-          <div className="mk-wizard-panel__heading">
-            <p className="mk-eyebrow">03 · Identidade</p>
-            <h2 id="brand-step-3-title">Cores e logos que o sistema deve respeitar.</h2>
-            <p>Não são “referências”. São arquivos oficiais — com regras de uso para cada variação.</p>
-          </div>
-          <div className="mk-wizard-fields mk-brand-visual-fields">
-            <div className="mk-brand-visual-section">
-              <header><span><Palette aria-hidden="true" /></span><div><strong>Paleta oficial</strong><small>Até 12 cores. Use os valores exatos da identidade.</small></div></header>
-              <div className="mk-palette-builder mk-brand-palette-builder">
-                {(form.palette ?? []).map((color, index) => (
-                  <label className="mk-color-input" key={`${color}-${index}`}>
-                    <input type="color" value={color} onChange={(event) => set('palette', (form.palette ?? []).map((entry, entryIndex) => entryIndex === index ? event.target.value.toUpperCase() : entry))} />
-                    <span style={{ backgroundColor: color }} />
-                    <Input value={color.toUpperCase()} onChange={(event) => /^#[0-9a-fA-F]{6}$/.test(event.target.value) && set('palette', (form.palette ?? []).map((entry, entryIndex) => entryIndex === index ? event.target.value.toUpperCase() : entry))} aria-label={`Cor ${index + 1}`} />
-                    <button type="button" onClick={() => set('palette', (form.palette ?? []).filter((_, entryIndex) => entryIndex !== index))} aria-label={`Remover cor ${color}`}><Trash2 aria-hidden="true" /></button>
-                  </label>
-                ))}
-                <button type="button" className="mk-add-color" onClick={addPaletteColor} disabled={(form.palette?.length ?? 0) >= 12}><Plus aria-hidden="true" />Adicionar cor</button>
-              </div>
-            </div>
-
-            <BrandLogoStudio
-              brandName={form.name}
-              pending={pendingLogos}
-              saved={orderedSavedLogos}
-              loadingSaved={loadingSavedLogos}
-              savedError={savedLogosError}
-              principalId={principalLogoId}
-              notify={notify}
-              onPendingChange={setPendingLogos}
-              onSavedChange={setSavedLogos}
-            />
-          </div>
-        </section>
-      ) : null}
-
-      {step === 3 ? (
-        <section ref={stepPanel} tabIndex={-1} className="mk-wizard-panel mk-brand-panel mk-reveal" aria-labelledby="brand-step-4-title">
-          <div className="mk-wizard-panel__heading">
-            <p className="mk-eyebrow">04 · Canais & revisão</p>
-            <h2 id="brand-step-4-title">Defina a operação. Confira o todo.</h2>
-            <p>Canal, idioma e fuso moldam formatos e horários. Antes de salvar, revise o contexto que seguirá com a marca.</p>
-          </div>
-          <div className="mk-wizard-fields">
-            <Field label="Canais prioritários" required><ChannelPicker value={form.channels ?? []} options={CHANNELS} onChange={(value) => set('channels', value)} /></Field>
-            <div className="mk-form-grid mk-form-grid--3 mk-brand-field-grid">
-              <Field label="País"><Input value={form.country} onChange={(event) => set('country', event.target.value)} /></Field>
-              <Field label="Idioma"><Input value={form.language} onChange={(event) => set('language', event.target.value)} /></Field>
-              <Field label="Fuso horário"><Input value={form.timezone} onChange={(event) => set('timezone', event.target.value)} /></Field>
-            </div>
-            <details className="mk-advanced-fields mk-brand-disclosure">
-              <summary><span><strong>Direção visual e limites</strong><small>Registre o que os futuros criativos devem perseguir ou evitar</small></span><Plus aria-hidden="true" /></summary>
-              <div className="mk-brand-disclosure__content mk-form-grid mk-form-grid--2 mk-brand-field-grid">
-                <Field label="Direção visual"><Textarea rows={5} value={form.visualStyle} onChange={(event) => set('visualStyle', event.target.value)} placeholder="Fotografia, luz, composição, textura e materialidade desejadas." /></Field>
-                <Field label="Guardrails"><Textarea rows={5} value={form.guardrails} onChange={(event) => set('guardrails', event.target.value)} placeholder="Restrições legais, claims e assuntos que exigem cuidado." /></Field>
-              </div>
-            </details>
+            <Field label="Descrição" hint="Opcional se houver site ou perfil. Use se a presença pública for fraca.">
+              <Textarea rows={4} value={form.description} onChange={(event) => set('description', event.target.value)} placeholder="O que a marca faz, em poucas frases." />
+            </Field>
           </div>
 
-          <div className="mk-brand-completion" aria-label={`${completion}% do contexto preenchido`}>
-            <span><small>Contexto da marca</small><strong>{completion >= 80 ? 'Sinal suficiente para criar com consistência' : 'Uma base útil, que pode continuar evoluindo'}</strong></span>
-            <span aria-hidden="true"><i style={{ width: `${completion}%` }} /></span>
-            <b>{completion}%</b>
-          </div>
-
-          <div className="mk-wizard-review mk-brand-review" aria-label="Resumo da marca">
+          <aside
+            className={`mk-brand-meta-boost${metaConnected ? ' is-connected' : ''}`}
+            aria-label="Conectar Meta para melhorar a pesquisa"
+          >
+            <span><Link2 aria-hidden="true" /></span>
             <div>
-              <span><small>Essencial</small><strong>{form.name || 'Marca sem nome'}</strong><p>{[form.industry, form.offer].filter(Boolean).join(' · ') || 'Segmento e oferta ainda em aberto'}</p></span>
-              <button type="button" onClick={() => goToStep(0)}>Editar</button>
+              <p className="mk-eyebrow">{metaConnected ? 'Conta Meta' : 'Opcional'}</p>
+              <h3>
+                {metaConnected
+                  ? `Conectada${metaHandle ? ` · ${metaHandle}` : ''}`
+                  : 'Melhore os resultados conectando sua conta'}
+              </h3>
+              <p>
+                {metaConnected
+                  ? 'Bio, site e posts recentes entram na pesquisa junto com a web pública.'
+                  : 'Instagram e Facebook oficiais dão bio, site e tom reais para o brief — sem inventar métricas.'}
+              </p>
+              {metaNotice ? <p className="mk-brand-meta-boost__notice" role="status">{metaNotice}</p> : null}
+              {!metaConnected ? (
+                <button
+                  type="button"
+                  onClick={() => void connectMetaFromSeed()}
+                  disabled={saving || metaConnecting}
+                >
+                  {metaConnecting ? 'Abrindo Meta…' : 'Conectar Meta'}
+                  <ArrowRight aria-hidden="true" />
+                </button>
+              ) : null}
             </div>
-            <div>
-              <span><small>Público & voz</small><strong>{form.audience || 'O agente ajudará a aprofundar o público'}</strong><p>{form.voice || 'Tom de voz ainda em construção'}</p></span>
-              <button type="button" onClick={() => goToStep(1)}>Editar</button>
-            </div>
-            <div>
-              <span><small>Identidade</small><strong>{form.palette?.length ?? 0} cores · {totalLogoCount} {totalLogoCount === 1 ? 'assinatura' : 'assinaturas'}</strong><p>{totalLogoCount ? 'Arquivos oficiais prontos para os criativos' : 'Você pode adicionar logos agora ou mais tarde'}</p></span>
-              <button type="button" onClick={() => goToStep(2)}>Editar</button>
-            </div>
-            <div>
-              <span><small>Operação</small><strong>{form.channels?.join(', ') || 'Nenhum canal escolhido'}</strong><p>{[form.language, form.country, form.timezone].filter(Boolean).join(' · ')}</p></span>
-            </div>
-          </div>
-
-          <aside className="mk-brand-research-slot" data-brand-research-slot aria-label="Próxima etapa: pesquisa da marca">
-            <span><Search aria-hidden="true" /></span>
-            <div>
-              <p className="mk-eyebrow">{research.status === 'ready' ? 'Brief disponível' : 'Depois de salvar'}</p>
-              <h3>{research.status === 'ready' ? 'A leitura pública está pronta' : 'Pesquisa de marca'}</h3>
-              <p>A Forma cruza o site, os perfis públicos e o que você informou para preparar um relatório verificável. Esse contexto fica disponível para revisão antes de orientar os próximos agentes.</p>
-              <small><i>Site</i><i>Perfis públicos</i><i>Informações da marca</i></small>
-              {effectiveBrandId ? <button type="button" onClick={() => goToStep(researchStep)}>Ver pesquisa <ArrowRight aria-hidden="true" /></button> : null}
-            </div>
-            <Sparkles aria-hidden="true" />
           </aside>
 
+          <aside className="mk-brand-research-slot" data-brand-research-slot aria-label="Próxima etapa: pesquisa">
+            <span><Search aria-hidden="true" /></span>
+            <div>
+              <p className="mk-eyebrow">Em seguida</p>
+              <h3>Pesquisa pública</h3>
+              <p>
+                {metaConnected
+                  ? 'A Forma cruza web pública com a conta Meta conectada e monta o brief + personas.'
+                  : 'A Forma cruza site e perfis, monta o relatório e sugere personas ICP para campanhas.'}
+              </p>
+            </div>
+          </aside>
         </section>
       ) : null}
 
@@ -868,21 +773,31 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
             onResearch={() => runResearch()}
             onSave={saveResearchReport}
             onApprove={approveResearchReport}
-            onContinue={effectiveBrandId ? () => navigate(`/app/campaigns/new?brand=${effectiveBrandId}`) : undefined}
+            onContinue={effectiveBrandId ? () => navigate(afterApprovePath(effectiveBrandId)) : undefined}
+            continueLabel="Revisar personas"
             onContinueBrowsing={effectiveBrandId ? () => navigate(`/app/brands/${effectiveBrandId}`) : () => navigate('/app/brands')}
             onDirtyChange={handleReportDirtyChange}
           />
         </section>
       ) : null}
 
-      {step !== researchStep ? (
+      {step === seedStep ? (
         <footer className="mk-wizard-footer mk-brand-wizard-footer" aria-label="Navegação do formulário">
-          <span><small>Etapa {step + 1} de {steps.length} · contexto {completion}%</small><strong>{steps[step].label}</strong></span>
+          <span><small>Etapa 1 de {steps.length}</small><strong>{steps[seedStep].label}</strong></span>
           <div>
-            {step > 0 ? <Button type="button" variant="quiet" onClick={() => { setError(''); setStep((current) => current - 1) }}><ArrowLeft aria-hidden="true" /><span>Voltar</span></Button> : null}
-            {step < finalFormStep
-              ? <Button type="button" onClick={continueWizard}><span>Continuar</span><ArrowRight aria-hidden="true" /></Button>
-              : <Button type="submit" loading={saving}><Save aria-hidden="true" /><span>{brandId ? 'Salvar e atualizar pesquisa' : 'Salvar e pesquisar'}</span><ArrowRight aria-hidden="true" /></Button>}
+            <Button type="submit" loading={saving} disabled={metaConnecting}>
+              <Save aria-hidden="true" />
+              <span>
+                {brandId
+                  ? metaConnected
+                    ? 'Salvar e pesquisar com Meta'
+                    : 'Salvar e atualizar pesquisa'
+                  : metaConnected
+                    ? 'Pesquisar com Meta'
+                    : 'Salvar e pesquisar'}
+              </span>
+              <ArrowRight aria-hidden="true" />
+            </Button>
           </div>
         </footer>
       ) : null}

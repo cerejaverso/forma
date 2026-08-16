@@ -430,6 +430,99 @@ const migrations: Migration[] = [
         ON business_discovery_snapshots(brand_id, fetched_at DESC)`,
     ],
   },
+  {
+    version: 14,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS editorial_slots (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        date TEXT NOT NULL,
+        format TEXT NOT NULL,
+        mix_pillar TEXT NOT NULL CHECK (mix_pillar IN ('brand', 'edu', 'community')),
+        status TEXT NOT NULL,
+        slot_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS editorial_slots_brand_date_idx
+        ON editorial_slots(brand_id, date)`,
+      `CREATE TABLE IF NOT EXISTS brand_aesthetic_guides (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        guide_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE,
+        UNIQUE (brand_id, version)
+      )`,
+      `CREATE INDEX IF NOT EXISTS brand_aesthetic_guides_brand_idx
+        ON brand_aesthetic_guides(brand_id, version DESC)`,
+      `CREATE TABLE IF NOT EXISTS hook_library_items (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('raw', 'usable', 'used')),
+        item_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS hook_library_brand_status_idx
+        ON hook_library_items(brand_id, status)`,
+      `CREATE TABLE IF NOT EXISTS reel_scripts (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        platform TEXT NOT NULL CHECK (platform IN ('reel', 'tiktok')),
+        script_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS reel_scripts_brand_idx
+        ON reel_scripts(brand_id, updated_at DESC)`,
+      `CREATE TABLE IF NOT EXISTS creative_test_cells (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        cell_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS creative_test_cells_brand_idx
+        ON creative_test_cells(brand_id, updated_at DESC)`,
+      `CREATE TABLE IF NOT EXISTS next_content_ideas (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('proposed', 'accepted', 'dismissed')),
+        idea_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS next_content_ideas_brand_idx
+        ON next_content_ideas(brand_id, status)`,
+    ],
+  },
+  {
+    version: 15,
+    statements: [
+      `ALTER TABLE campaign_posts ADD COLUMN content_piece_id TEXT`,
+      `ALTER TABLE campaigns ADD COLUMN strategy_brief_json TEXT`,
+      `CREATE TABLE IF NOT EXISTS carousel_narratives (
+        id TEXT PRIMARY KEY,
+        brand_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        narrative_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (brand_id) REFERENCES brands(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS carousel_narratives_brand_idx
+        ON carousel_narratives(brand_id, version DESC)`,
+    ],
+  },
 ]
 
 export type Database = Client

@@ -10,6 +10,9 @@ export type GraphIgMediaItem = {
   caption?: string
   mediaType?: string
   timestamp?: string
+  likeCount?: number
+  commentsCount?: number
+  permalink?: string
 }
 
 export type GraphIgProfileSnapshot = {
@@ -65,6 +68,9 @@ type GraphUserBody = {
       caption?: string
       media_type?: string
       timestamp?: string
+      like_count?: number
+      comments_count?: number
+      permalink?: string
     }>
   }
 }
@@ -89,7 +95,7 @@ export function createGraphIgProfileClient(
         'profile_picture_url',
         'media_count',
         'followers_count',
-        'media.limit(24){id,caption,media_type,timestamp}',
+        'media.limit(24){id,caption,media_type,timestamp,like_count,comments_count,permalink}',
       ].join(',')
       const params = new URLSearchParams({
         fields,
@@ -113,6 +119,9 @@ export function createGraphIgProfileClient(
           caption: item.caption ? String(item.caption) : undefined,
           mediaType: item.media_type ? String(item.media_type) : undefined,
           timestamp: item.timestamp ? String(item.timestamp) : undefined,
+          likeCount: typeof item.like_count === 'number' ? item.like_count : undefined,
+          commentsCount: typeof item.comments_count === 'number' ? item.comments_count : undefined,
+          permalink: item.permalink ? String(item.permalink) : undefined,
         }))
 
       return {

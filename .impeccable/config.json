@@ -1,0 +1,60 @@
+{
+  "buildPath": "comp",
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "instrument sans",
+        "createdAt": "2026-08-16T18:45:58.587Z",
+        "reason": "Agent: Google Fonts import of the same incumbent Instrument Sans face"
+      },
+      {
+        "rule": "codex-grid-background",
+        "value": "*",
+        "files": [
+          "apps/web/src/styles.css"
+        ],
+        "createdAt": "2026-08-16T18:45:59.397Z",
+        "reason": "Agent: scene-stage grid is the Image Studio measurement/canvas surface, not a decorative page background"
+      },
+      {
+        "rule": "design-system-font-size",
+        "value": "*",
+        "files": [
+          "apps/web/src/marketing/identity/identity.css"
+        ],
+        "createdAt": "2026-08-16T18:54:11.902Z",
+        "reason": "Agent: incumbent operate type steps (0.7–1.15rem) denser than DESIGN.md display/body ramp; identity panels keep existing sizes"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "*",
+        "files": [
+          "apps/web/src/marketing.css"
+        ],
+        "createdAt": "2026-08-16T18:54:58.442Z",
+        "reason": "Agent: marketing.css is the incumbent operate stylesheet; DESIGN.md holds roles, not every hover/mix/state color"
+      },
+      {
+        "rule": "design-system-font-size",
+        "value": "*",
+        "files": [
+          "apps/web/src/marketing.css"
+        ],
+        "createdAt": "2026-08-16T18:54:58.746Z",
+        "reason": "Agent: operate UI uses a denser type scale than the five DESIGN.md roles; sizes already shipped"
+      },
+      {
+        "rule": "design-system-radius",
+        "value": "*",
+        "files": [
+          "apps/web/src/marketing.css"
+        ],
+        "createdAt": "2026-08-16T18:57:05.096Z",
+        "reason": "Agent: incumbent operate radii (5–22px) denser than DESIGN.md sm/md/lg/xl/pill scale"
+      }
+    ]
+  }
+}

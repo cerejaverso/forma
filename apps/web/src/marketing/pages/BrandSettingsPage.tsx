@@ -1,6 +1,5 @@
 import {
   ArrowLeft,
-  Clapperboard,
   ClipboardCheck,
   Globe2,
   Link2,
@@ -12,6 +11,7 @@ import {
   Search,
   Shapes,
   Trash2,
+  Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { BrandLogoStudio, type PendingLogo } from '../BrandLogoStudio'
@@ -22,18 +22,28 @@ import { ContentStudioSection } from '../content-studio'
 import { prepareAsset } from '../files'
 import { IgAuditPanel } from '../ig-audit'
 import { Link, navigate } from '../routes'
+import { SocialProfilesField } from '../SocialProfilesField'
+import {
+  emptySocialProfiles,
+  isHttpUrl,
+  profilesToSocialLinks,
+  socialLinksToProfiles,
+  validateSocialProfiles,
+  type SocialProfileValues,
+} from '../socialProfiles'
 import { CHANNELS, type Asset, type BrandInput, type BrandResearchSnapshot } from '../types'
 import { Button, ChannelPicker, Field, InlineError, Input, PageHeader, Skeleton, Textarea, type Notify } from '../ui'
 import { BrandIdentitySection } from '../identity'
+import './brand-settings-nav.css'
 
 const tabs = [
-  { id: 'essencial', label: 'Essencial', description: 'Fundação e presença', icon: Shapes },
-  { id: 'publico', label: 'Público & voz', description: 'Pessoas e linguagem', icon: MessageSquareText },
-  { id: 'identidade', label: 'Identidade', description: 'Cores e assinaturas', icon: Palette },
-  { id: 'canais', label: 'Canais', description: 'Operação e limites', icon: Radio },
-  { id: 'conexoes', label: 'Meta & perfil', description: 'Identity e Meta Connect', icon: Link2 },
-  { id: 'conteudo', label: 'Content Studio', description: 'Personas, bastidores e peças', icon: Clapperboard },
-  { id: 'ig-audit', label: 'Auditoria IG', description: 'Checklist manual do perfil', icon: ClipboardCheck },
+  { id: 'essencial', label: 'Essencial', icon: Shapes },
+  { id: 'publico', label: 'Público & voz', icon: MessageSquareText },
+  { id: 'identidade', label: 'Identidade', icon: Palette },
+  { id: 'canais', label: 'Canais', icon: Radio },
+  { id: 'conexoes', label: 'Conexões', icon: Link2 },
+  { id: 'conteudo', label: 'Conteúdo', icon: Users },
+  { id: 'ig-audit', label: 'Auditoria IG', icon: ClipboardCheck },
 ] as const
 
 type TabId = (typeof tabs)[number]['id']
@@ -70,25 +80,8 @@ function listToText(value?: string[]) {
   return value?.join(', ') ?? ''
 }
 
-function linesToText(value?: string[]) {
-  return value?.join('\n') ?? ''
-}
-
 function textToList(value: string) {
   return [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))]
-}
-
-function textToLines(value: string) {
-  return [...new Set(value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean))]
-}
-
-function isHttpUrl(value: string) {
-  try {
-    const url = new URL(value)
-    return url.protocol === 'http:' || url.protocol === 'https:'
-  } catch {
-    return false
-  }
 }
 
 async function fetchSavedLogos(brandId: string) {
@@ -99,7 +92,9 @@ async function fetchSavedLogos(brandId: string) {
 function tabFromHash(): TabId {
   const hash = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : ''
   if (hash === 'conexoes' || hash === 'meta' || hash === 'identity') return 'conexoes'
-  if (hash === 'conteudo' || hash === 'content-studio') return 'conteudo'
+  if (hash === 'conteudo' || hash === 'content-studio' || hash === 'skills' || hash === 'marketing-skills') {
+    return 'conteudo'
+  }
   if (hash === 'ig-audit' || hash === 'auditoria-ig') return 'ig-audit'
   return 'essencial'
 }
@@ -109,7 +104,7 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
   const [form, setForm] = useState<BrandInput>(emptyBrand)
   const [preferredTerms, setPreferredTerms] = useState('')
   const [forbiddenTerms, setForbiddenTerms] = useState('')
-  const [socialLinks, setSocialLinks] = useState('')
+  const [socialProfiles, setSocialProfiles] = useState<SocialProfileValues>(() => emptySocialProfiles())
   const [pendingLogos, setPendingLogos] = useState<PendingLogo[]>([])
   const [savedLogos, setSavedLogos] = useState<Asset[]>([])
   const [loadingSavedLogos, setLoadingSavedLogos] = useState(true)
@@ -159,7 +154,7 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
         })
         setPreferredTerms(listToText(loaded.preferredTerms))
         setForbiddenTerms(listToText(loaded.forbiddenTerms))
-        setSocialLinks(linesToText(loaded.socialLinks))
+        setSocialProfiles(socialLinksToProfiles(loaded.socialLinks))
       })
       .catch((loadError) => { if (active) setError(toMessage(loadError)) })
       .finally(() => { if (active) setLoading(false) })
@@ -196,15 +191,14 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
   }
 
   const validate = () => {
-    const publicProfiles = textToLines(socialLinks)
     if (form.name.trim().length < 2) return 'Informe o nome da marca com pelo menos 2 caracteres.'
     if (form.website?.trim() && !isHttpUrl(form.website.trim())) return 'Use a URL completa do site, começando com http:// ou https://.'
-    if (publicProfiles.length > 8) return 'Adicione no máximo 8 perfis públicos.'
-    if (publicProfiles.some((url) => !isHttpUrl(url))) return 'Confira os perfis públicos: cada linha precisa ter uma URL completa.'
-    if ((form.description ?? '').trim().length < 10) return 'Conte um pouco mais sobre a marca — use pelo menos 10 caracteres.'
+    const socialError = validateSocialProfiles(socialProfiles)
+    if (socialError) return socialError
+    const description = (form.description ?? '').trim()
+    if (description.length > 0 && description.length < 10) return 'Se incluir descrição, use pelo menos 10 caracteres.'
     const palette = (form.palette ?? []).map((color) => color.toUpperCase())
     if (new Set(palette).size !== palette.length) return 'Remova cores repetidas antes de salvar.'
-    if (!form.channels?.length) return 'Escolha pelo menos um canal prioritário.'
     return ''
   }
 
@@ -225,7 +219,7 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
     try {
       const payload: BrandInput = {
         ...form,
-        socialLinks: textToLines(socialLinks),
+        socialLinks: profilesToSocialLinks(socialProfiles),
         preferredTerms: textToList(preferredTerms),
         forbiddenTerms: textToList(forbiddenTerms),
       }
@@ -282,12 +276,10 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
   return (
     <div className="mk-page mk-brand-settings">
       <PageHeader
-        eyebrow="Detalhes da marca"
         title={form.name || 'Editar marca'}
-        description="Ajuste o que a marca já sabe sobre si — sem refazer o onboarding."
         actions={(
           <Link href={`/app/brands/${brandId}`} className="mk-button mk-button--quiet">
-            <ArrowLeft /><span>Voltar à marca</span>
+            <ArrowLeft /><span>Voltar</span>
           </Link>
         )}
       />
@@ -316,16 +308,15 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
                 }}
                 aria-current={item.id === tab ? 'page' : undefined}
               >
-                <Icon aria-hidden="true" />
+                <Icon aria-hidden="true" size={18} strokeWidth={1.7} />
                 <span>
                   <strong>{item.label}</strong>
-                  <small>{item.description}</small>
                 </span>
               </button>
             )
           })}
           <Link href={`/app/brands/${brandId}/research`} className="mk-brand-settings__dossier">
-            <Search aria-hidden="true" />
+            <Search aria-hidden="true" size={18} strokeWidth={1.7} />
             <span>
               <strong>Pesquisa</strong>
               <small>{researchStatusLabel(research)}</small>
@@ -337,12 +328,12 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
           {error && !standaloneTab ? <InlineError message={error} /> : null}
 
           {identityTab ? (
-            <section className="mk-brand-settings__panel mk-reveal" aria-label="Meta e perfil de marca">
+            <section className="mk-brand-settings__panel mk-reveal" aria-label="Conexões">
               <BrandIdentitySection brandId={brandId} />
             </section>
           ) : contentStudioTab ? (
-            <section className="mk-brand-settings__panel mk-reveal" aria-label="Content Studio">
-              <ContentStudioSection brandId={brandId} />
+            <section className="mk-brand-settings__panel mk-reveal" aria-label="Conteúdo">
+              <ContentStudioSection brandId={brandId} notify={notify} />
             </section>
           ) : igAuditTab ? (
             <section className="mk-brand-settings__panel mk-reveal" aria-label="Auditoria IG">
@@ -352,8 +343,7 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
           <form onSubmit={(event) => void submit(event)} noValidate>
           <section className="mk-brand-settings__panel mk-reveal" aria-labelledby="brand-settings-title">
             <header className="mk-brand-settings__panel-heading">
-              <p className="mk-eyebrow">{activeTab.label}</p>
-              <h2 id="brand-settings-title">{activeTab.description}</h2>
+              <h2 id="brand-settings-title">{activeTab.label}</h2>
             </header>
 
             {tab === 'essencial' ? (
@@ -366,15 +356,20 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
                     <span className="mk-input-with-icon"><Globe2 aria-hidden="true" /><Input type="url" value={form.website} onChange={(event) => set('website', event.target.value)} placeholder="https://sua-marca.com" /></span>
                   </Field>
                 </div>
-                <Field label="Perfis públicos" hint="Uma URL por linha, até 8. Somente conteúdo publicamente acessível será considerado.">
-                  <Textarea rows={3} value={socialLinks} onChange={(event) => setSocialLinks(event.target.value)} placeholder={'https://instagram.com/sua-marca\nhttps://linkedin.com/company/sua-marca'} />
-                </Field>
+                <div>
+                  <p className="mk-field__label">Perfis públicos</p>
+                  <SocialProfilesField
+                    value={socialProfiles}
+                    onChange={setSocialProfiles}
+                    hint="URL de cada rede. Só conteúdo público entra na pesquisa."
+                  />
+                </div>
                 <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
                   <Field label="Segmento"><Input value={form.industry} onChange={(event) => set('industry', event.target.value)} placeholder="Ex.: beleza limpa, SaaS B2B" /></Field>
                   <Field label="Oferta principal"><Input value={form.offer} onChange={(event) => set('offer', event.target.value)} placeholder="O produto ou transformação central" /></Field>
                 </div>
-                <Field label="Descrição" hint="Explique como se estivesse apresentando a marca a uma pessoa inteligente que ainda não a conhece." required>
-                  <Textarea rows={5} value={form.description} onChange={(event) => set('description', event.target.value)} placeholder="O que a marca faz, por que existe e o que a torna diferente?" required />
+                <Field label="Descrição" hint="Opcional se a pesquisa e o site já contam a história.">
+                  <Textarea rows={5} value={form.description} onChange={(event) => set('description', event.target.value)} placeholder="O que a marca faz, por que existe e o que a torna diferente?" />
                 </Field>
               </div>
             ) : null}
@@ -408,6 +403,7 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
 
             {tab === 'identidade' ? (
               <div className="mk-wizard-fields mk-brand-visual-fields">
+                <p className="mk-muted">A pesquisa preenche a expressão visual quando encontra sinais públicos. Ajuste paleta e logos oficiais aqui.</p>
                 <div className="mk-brand-visual-section">
                   <header><span><Palette aria-hidden="true" /></span><div><strong>Paleta oficial</strong><small>Até 12 cores. Use os valores exatos da identidade.</small></div></header>
                   <div className="mk-palette-builder mk-brand-palette-builder">
@@ -422,6 +418,12 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
                     <button type="button" className="mk-add-color" onClick={addPaletteColor} disabled={(form.palette?.length ?? 0) >= 12}><Plus aria-hidden="true" />Adicionar cor</button>
                   </div>
                 </div>
+                <Field label="Expressão visual" hint="Vem da pesquisa (cores, fotografia, composição). Edite se estiver errado.">
+                  <Textarea rows={4} value={form.visualStyle} onChange={(event) => set('visualStyle', event.target.value)} placeholder="O que a pesquisa observou sobre a expressão visual da marca." />
+                </Field>
+                <Field label="Cuidados e limites" hint="Vem dos watchouts da pesquisa — o que criativos e campanhas devem evitar.">
+                  <Textarea rows={3} value={form.guardrails} onChange={(event) => set('guardrails', event.target.value)} placeholder="Restrições e cuidados observados." />
+                </Field>
                 <BrandLogoStudio
                   brandName={form.name}
                   pending={pendingLogos}
@@ -438,7 +440,8 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
 
             {tab === 'canais' ? (
               <div className="mk-wizard-fields">
-                <Field label="Canais prioritários" required>
+                <p className="mk-muted">Canais sugeridos pela pesquisa. Ajuste prioridades e operação.</p>
+                <Field label="Canais prioritários" hint="Preenchidos a partir da análise de canais do relatório.">
                   <ChannelPicker value={form.channels ?? []} options={CHANNELS} onChange={(value) => set('channels', value)} />
                 </Field>
                 <div className="mk-form-grid mk-form-grid--3 mk-brand-field-grid">
@@ -446,13 +449,6 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
                   <Field label="Idioma"><Input value={form.language} onChange={(event) => set('language', event.target.value)} /></Field>
                   <Field label="Fuso horário"><Input value={form.timezone} onChange={(event) => set('timezone', event.target.value)} /></Field>
                 </div>
-                <details className="mk-advanced-fields mk-brand-disclosure">
-                  <summary><span><strong>Direção visual e limites</strong><small>Registre o que os futuros criativos devem perseguir ou evitar</small></span><Plus aria-hidden="true" /></summary>
-                  <div className="mk-brand-disclosure__content mk-form-grid mk-form-grid--2 mk-brand-field-grid">
-                    <Field label="Direção visual"><Textarea rows={5} value={form.visualStyle} onChange={(event) => set('visualStyle', event.target.value)} placeholder="Fotografia, luz, composição, textura e materialidade desejadas." /></Field>
-                    <Field label="Guardrails"><Textarea rows={5} value={form.guardrails} onChange={(event) => set('guardrails', event.target.value)} placeholder="Restrições legais, claims e assuntos que exigem cuidado." /></Field>
-                  </div>
-                </details>
               </div>
             ) : null}
           </section>

@@ -17,6 +17,7 @@ import {
   formatCameraDistance,
   getAspectRatioPreset,
 } from '../studio/controls'
+import { marketingApi } from '../marketing/api'
 import { useStudioActions } from '../studio/StudioActions'
 import { softWarnImagePrompt } from '../studio/promptSoftWarnings'
 import {
@@ -67,6 +68,7 @@ function PromptNode({
   const promptRef = useRef<HTMLTextAreaElement>(null)
   const [activeTab, setActiveTab] = useState<PromptTab>('compose')
   const {
+    activeBrandId,
     brandCoachHints,
     deleteNode,
     generateFromPrompt,
@@ -75,11 +77,32 @@ function PromptNode({
     updatePromptControls,
     updatePromptInput,
   } = useStudioActions()
+  const [coachBusy, setCoachBusy] = useState(false)
+  const [coachError, setCoachError] = useState<string | null>(null)
 
   const softWarnings = useMemo(
     () => softWarnImagePrompt(data.prompt, brandCoachHints),
     [brandCoachHints, data.prompt],
   )
+
+  async function improveWithImageBrief() {
+    if (!activeBrandId || !data.prompt.trim()) return
+    setCoachBusy(true)
+    setCoachError(null)
+    try {
+      const result = await marketingApi.craftImageBrief(activeBrandId, {
+        direction: data.prompt.trim(),
+      })
+      const out = result.output as { compiledPrompt?: string }
+      if (out.compiledPrompt?.trim()) {
+        updatePrompt(id, out.compiledPrompt.trim())
+      }
+    } catch (err) {
+      setCoachError(err instanceof Error ? err.message : 'Falha ao montar brief de imagem.')
+    } finally {
+      setCoachBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (data.focusNonce === undefined) return
@@ -217,6 +240,32 @@ function PromptNode({
                 </li>
               ))}
             </ul>
+          ) : null}
+
+          {activeBrandId ? (
+            <div className="prompt-node__coach-actions nodrag nowheel">
+              <button
+                type="button"
+                className="prompt-node__coach-button"
+                disabled={coachBusy || isPromptEmpty || isGenerating}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  void improveWithImageBrief()
+                }}
+              >
+                {coachBusy ? (
+                  <Loader2 aria-hidden="true" size={14} className="is-spinning" />
+                ) : (
+                  <Sparkles aria-hidden="true" size={14} />
+                )}
+                <span>{coachBusy ? 'Montando brief…' : 'Melhorar brief (Image Prompt Engineer)'}</span>
+              </button>
+              {coachError ? (
+                <p className="prompt-node__coach-item prompt-node__coach-item--risk" role="alert">
+                  {coachError}
+                </p>
+              ) : null}
+            </div>
           ) : null}
 
           <section className="prompt-node__references" aria-labelledby={`${id}-inputs-title`}>

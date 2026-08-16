@@ -165,7 +165,8 @@ export function createHttpIdentityClient(): IdentityMarketingClient {
       return marketingApi.startMetaOAuth(brandId, input)
     },
     async completeMetaOAuth(brandId, input) {
-      return marketingApi.completeMetaOAuth(brandId, input)
+      const result = await marketingApi.completeMetaOAuth(brandId, input)
+      return result.connection
     },
     async disconnectMeta(brandId) {
       return marketingApi.disconnectMeta(brandId)

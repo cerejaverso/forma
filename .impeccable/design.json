@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-08-16T18:50:00.000Z",
+  "title": "Design System: Forma — Campaign Studio",
+  "extensions": {
+    "colorMeta": {
+      "ink": { "role": "neutral", "displayName": "Tinta", "canonical": "oklch(23% 0.032 303)", "tonalRamp": ["oklch(15% 0.032 303)", "oklch(23% 0.032 303)", "oklch(35% 0.03 303)", "oklch(48% 0.028 303)", "oklch(62% 0.022 303)", "oklch(76% 0.016 303)", "oklch(88% 0.012 303)", "oklch(96% 0.008 303)"] },
+      "paper": { "role": "neutral", "displayName": "Papel", "canonical": "oklch(97.3% 0.011 84)", "tonalRamp": ["oklch(22% 0.03 82)", "oklch(38% 0.028 82)", "oklch(52% 0.026 82)", "oklch(68% 0.024 82)", "oklch(82% 0.024 82)", "oklch(91.8% 0.032 78)", "oklch(95.2% 0.016 82)", "oklch(97.3% 0.011 84)"] },
+      "surface": { "role": "neutral", "displayName": "Branco de ficha", "canonical": "oklch(100% 0 0)", "tonalRamp": ["oklch(18% 0 0)", "oklch(32% 0 0)", "oklch(48% 0 0)", "oklch(64% 0 0)", "oklch(78% 0 0)", "oklch(90% 0 0)", "oklch(96% 0 0)", "oklch(100% 0 0)"] },
+      "plum": { "role": "primary", "displayName": "Ameixa de tinta", "canonical": "oklch(24% 0.067 303)", "tonalRamp": ["oklch(16% 0.06 303)", "oklch(24% 0.067 303)", "oklch(29% 0.078 303)", "oklch(42% 0.09 303)", "oklch(58% 0.1 303)", "oklch(72% 0.08 303)", "oklch(86% 0.04 303)", "oklch(95% 0.02 303)"] },
+      "violet": { "role": "secondary", "displayName": "Violeta de oficina", "canonical": "oklch(63% 0.19 292)", "tonalRamp": ["oklch(28% 0.14 292)", "oklch(38% 0.18 292)", "oklch(49% 0.2 292)", "oklch(63% 0.19 292)", "oklch(72% 0.16 292)", "oklch(82% 0.1 292)", "oklch(90% 0.05 292)", "oklch(96% 0.02 292)"] },
+      "mint": { "role": "tertiary", "displayName": "Menta", "canonical": "oklch(76% 0.12 154)", "tonalRamp": ["oklch(22% 0.08 154)", "oklch(34% 0.1 154)", "oklch(48% 0.12 154)", "oklch(62% 0.12 154)", "oklch(76% 0.12 154)", "oklch(84% 0.08 154)", "oklch(91% 0.04 154)", "oklch(97% 0.02 154)"] },
+      "coral": { "role": "tertiary", "displayName": "Coral", "canonical": "oklch(67% 0.17 30)", "tonalRamp": ["oklch(28% 0.12 30)", "oklch(40% 0.15 30)", "oklch(52% 0.17 30)", "oklch(67% 0.17 30)", "oklch(76% 0.14 30)", "oklch(84% 0.09 30)", "oklch(91% 0.05 30)", "oklch(97% 0.02 30)"] },
+      "canvas": { "role": "neutral", "displayName": "Canvas", "canonical": "oklch(10.6% 0.022 278)", "tonalRamp": ["oklch(8% 0.022 278)", "oklch(10.6% 0.022 278)", "oklch(14.2% 0.026 280)", "oklch(19.4% 0.032 282)", "oklch(32% 0.04 282)", "oklch(52% 0.03 282)", "oklch(74% 0.02 282)", "oklch(94% 0.01 286)"] },
+      "studio-accent": { "role": "secondary", "displayName": "Lavanda de recorte", "canonical": "oklch(81% 0.145 291)", "tonalRamp": ["oklch(16% 0.06 291)", "oklch(32% 0.11 291)", "oklch(48% 0.16 291)", "oklch(63% 0.19 292)", "oklch(72% 0.18 291)", "oklch(81% 0.145 291)", "oklch(90% 0.08 291)", "oklch(97% 0.03 291)"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Títulos de página de trabalho. Herói e auth podem subir além do clamp padrão." },
+      "headline": { "displayName": "Headline", "purpose": "Cabeçalhos de seção." },
+      "title": { "displayName": "Title", "purpose": "Nome de marca e título de ficha." },
+      "body": { "displayName": "Body", "purpose": "Lede e parágrafo; medida ~65ch." },
+      "label": { "displayName": "Label", "purpose": "Eyebrow, índice, status — só DM Mono." }
+    },
+    "shadows": [
+      { "name": "card-rest", "value": "0 1px 0 oklch(100% 0 0 / 0.8), 0 10px 28px oklch(28% 0.04 303 / 0.06)", "purpose": "Ficha branca descansando no papel." },
+      { "name": "card-hover", "value": "0 18px 44px oklch(25% 0.035 303 / 0.08)", "purpose": "Lift de card, menu e painel." },
+      { "name": "primary", "value": "0 10px 24px oklch(24% 0.067 303 / 0.18)", "purpose": "Botão primário em ameixa." },
+      { "name": "dialog", "value": "0 34px 95px oklch(12% 0.04 303 / 0.38)", "purpose": "Modal e lightbox." }
+    ],
+    "motion": [
+      { "name": "ease-standard", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Hover, reveal e troca de estado." },
+      { "name": "ease-soft", "value": "cubic-bezier(0.25, 1, 0.5, 1)", "purpose": "Entradas mais longas." },
+      { "name": "lift-button", "value": "translateY(-2px)", "purpose": "Hover de botão." },
+      { "name": "lift-card", "value": "translateY(-4px)", "purpose": "Hover de card." }
+    ],
+    "breakpoints": [
+      { "name": "phone", "value": "320px" },
+      { "name": "sidebar", "value": "1020px" },
+      { "name": "wide", "value": "1180px" },
+      { "name": "hero-art", "value": "1250px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "CTA de ameixa, 44px, lift de 2px.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Criar campanha</button>",
+      "css": ".ds-btn-primary { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; padding: 0 17px; border: 0; border-radius: 11px; color: oklch(98% 0.012 90); background: oklch(24% 0.067 303); box-shadow: 0 10px 24px oklch(24% 0.067 303 / 0.18); font: 680 1rem/1.2 Instrument Sans, Avenir Next, sans-serif; letter-spacing: -0.015em; cursor: pointer; transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary:hover { background: oklch(29% 0.078 303); box-shadow: 0 14px 30px oklch(24% 0.067 303 / 0.24); transform: translateY(-2px); } .ds-btn-primary:active { transform: translateY(1px) scale(0.98); } .ds-btn-primary:focus-visible { outline: 2px solid oklch(63% 0.19 292); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Ficha branca com linha de papel.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">Criar imagem</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; padding: 0 17px; border: 1px solid oklch(80% 0.032 78); border-radius: 11px; color: oklch(23% 0.032 303); background: oklch(100% 0 0); font: 680 1rem/1.2 Instrument Sans, Avenir Next, sans-serif; letter-spacing: -0.015em; cursor: pointer; transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-secondary:hover { border-color: oklch(68% 0.06 295); transform: translateY(-2px); } .ds-btn-secondary:focus-visible { outline: 2px solid oklch(63% 0.19 292); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Campo branco no papel, foco violeta de oficina.",
+      "html": "<label class=\"ds-field\">E-mail<input class=\"ds-input\" type=\"email\" placeholder=\"voce@marca.com\" /></label>",
+      "css": ".ds-field { display: grid; gap: 8px; color: oklch(23% 0.032 303); font: 680 0.82rem/1.25 Instrument Sans, Avenir Next, sans-serif; } .ds-input { width: 100%; min-height: 46px; padding: 11px 13px; border: 1px solid oklch(80% 0.032 78); border-radius: 10px; color: oklch(23% 0.032 303); background: oklch(100% 0 0); box-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.7); font: 400 1rem/1.4 Instrument Sans, Avenir Next, sans-serif; } .ds-input::placeholder { color: oklch(66% 0.022 303); } .ds-input:hover { border-color: oklch(73% 0.045 295); } .ds-input:focus { border-color: oklch(63% 0.19 292); box-shadow: 0 0 0 3px oklch(63% 0.19 292 / 0.12); outline: 0; }"
+    },
+    {
+      "name": "Brand Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Ficha branca no papel, 16px, sombra de descanso.",
+      "html": "<article class=\"ds-card\"><small class=\"ds-card-kicker\">Marca</small><strong>Aurora Café</strong><p>Voz calma, oferta local, criativos consistentes.</p></article>",
+      "css": ".ds-card { display: grid; gap: 10px; padding: 22px; border: 1px solid oklch(80% 0.032 78); border-radius: 16px; color: oklch(23% 0.032 303); background: oklch(100% 0 0); box-shadow: 0 1px 0 oklch(100% 0 0 / 0.8), 0 10px 28px oklch(28% 0.04 303 / 0.06); font-family: Instrument Sans, Avenir Next, sans-serif; } .ds-card-kicker { color: oklch(49% 0.2 292); font: 500 0.62rem/1.35 DM Mono, ui-monospace, monospace; letter-spacing: 0.1em; text-transform: uppercase; } .ds-card strong { font-size: 1.25rem; letter-spacing: -0.035em; } .ds-card p { margin: 0; color: oklch(43% 0.032 303); font-size: 0.86rem; line-height: 1.52; } .ds-card:hover { transform: translateY(-4px); box-shadow: 0 18px 44px oklch(25% 0.035 303 / 0.08); }"
+    },
+    {
+      "name": "Sidebar Nav Item",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "Item sobre ameixa; ativo lava papel a 10%.",
+      "html": "<nav class=\"ds-nav\"><span class=\"ds-nav-label\">Trabalho</span><a class=\"ds-nav-item is-active\" href=\"#\">Início</a><a class=\"ds-nav-item\" href=\"#\">Campanhas</a></nav>",
+      "css": ".ds-nav { display: grid; gap: 4px; width: 220px; padding: 18px 14px; border-radius: 16px; background: oklch(24% 0.067 303); font-family: Instrument Sans, Avenir Next, sans-serif; } .ds-nav-label { padding: 0 11px; margin-bottom: 7px; color: oklch(63% 0.025 292); font: 500 0.52rem/1.35 DM Mono, ui-monospace, monospace; letter-spacing: 0.1em; text-transform: uppercase; } .ds-nav-item { display: grid; min-height: 42px; align-items: center; padding: 0 11px; border-radius: 9px; color: oklch(74% 0.025 292); font-size: 0.78rem; font-weight: 570; text-decoration: none; transition: color 170ms cubic-bezier(0.22, 1, 0.36, 1), transform 170ms cubic-bezier(0.22, 1, 0.36, 1), background 170ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-nav-item:hover { color: oklch(95% 0.015 90); transform: translateX(2px); } .ds-nav-item.is-active { color: oklch(97% 0.012 90); background: oklch(97% 0.012 90 / 0.1); } .ds-nav-item:focus-visible { outline: 2px solid oklch(81% 0.145 291); outline-offset: 2px; }"
+    },
+    {
+      "name": "Workshop Label",
+      "kind": "chip",
+      "refersTo": "label",
+      "description": "Eyebrow DM Mono — carimbo de oficina.",
+      "html": "<p class=\"ds-eyebrow\">Seu novo estúdio</p>",
+      "css": ".ds-eyebrow { margin: 0; color: oklch(49% 0.2 292); font: 500 0.68rem/1.35 DM Mono, ui-monospace, monospace; letter-spacing: 0.12em; text-transform: uppercase; }"
+    },
+    {
+      "name": "Studio Chrome",
+      "kind": "custom",
+      "refersTo": "canvas",
+      "description": "Chrome do segundo cômodo: opaco, linha visível, acento lavanda.",
+      "html": "<div class=\"ds-studio\"><span class=\"ds-studio-mark\">forma</span><button class=\"ds-studio-btn\" type=\"button\">Gerar</button></div>",
+      "css": ".ds-studio { display: flex; width: 100%; height: 58px; align-items: center; justify-content: space-between; padding: 0 13px; border: 1px solid oklch(78% 0.045 285 / 0.28); border-radius: 16px; color: oklch(97% 0.01 286); background: oklch(15.5% 0.028 280 / 0.88); font-family: Instrument Sans, Avenir Next, sans-serif; } .ds-studio-mark { font-size: 0.85rem; letter-spacing: -0.04em; } .ds-studio-btn { min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px; color: oklch(16% 0.06 291); background: oklch(81% 0.145 291); font-weight: 680; cursor: pointer; } .ds-studio-btn:hover { transform: translateY(-1px); } .ds-studio-btn:focus-visible { outline: 2px solid oklch(81% 0.145 291); outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Dois Cômodos",
+    "overview": "A Forma é um estúdio com duas salas da mesma marca. O escritório de papel — creme visível, cards brancos, tinta ameixa na estrutura — é onde o fundador planeja a campanha. A câmara escura — canvas indigo, recorte alto, acento lavanda — é onde ele gera o criativo. Trocar de cômodo é parte do ritual, não um bug de tema.\n\nA voz visual é tátil e confiante: botão sobe 2px, card descansa com sombra curta, raio ~11px. Instrument Sans carrega os títulos com tracking negativo; DM Mono marca o que é dado, etapa ou status. Não é um dashboard cinza, nem um gerador de imagem genérico em fundo escuro o tempo todo.\n\nRejeição confirmada: cards da mesma cor do fundo. O papel creme precisa aparecer como mesa; o branco, como ficha em cima dela.",
+    "keyCharacteristics": [
+      "Dois cômodos oficiais: papel para planejar, escuro para gerar",
+      "Página = papel creme; cards/painéis/campos = branco",
+      "Ameixa de tinta estrutura (sidebar, CTA, herói); violeta de oficina sinaliza (foco, label, link)",
+      "Lift tátil no hover, nunca padding animado",
+      "Mono só em label, índice e dado — nunca em parágrafo"
+    ],
+    "rules": [
+      { "name": "The Paper-and-Card Rule", "body": "Fundo é papel creme. Card, painel e campo são branco. Se os dois se misturam, o sistema quebrou.", "section": "colors" },
+      { "name": "The Plum Structure Rule", "body": "Ameixa constrói o cômodo (nav, herói, primário). Violeta só aponta. Pintar um card de ameixa sem ser herói ou CTA é erro.", "section": "colors" },
+      { "name": "The Mono Label Rule", "body": "DM Mono é carimbo de oficina (etapa, status, meta). Parágrafo em mono é fantasia de “produto técnico”.", "section": "typography" },
+      { "name": "The Tactile Lift Rule", "body": "Hover move com transform (botão −2px, card −4px, linha +6px em X). Não anima padding, width nem margin.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do deixar o papel creme aparecer entre as fichas brancas.",
+      "Do usar ameixa em estrutura e violeta em sinal.",
+      "Do levantar com transform; descansar o card com card-rest.",
+      "Do trocar de cômodo ao entrar no Image Studio — o escuro é oficial.",
+      "Do escrever a UI em português do Brasil, no tipo desta hierarquia."
+    ],
+    "donts": [
+      "Don't pintar card, empty state ou form com a mesma cor do fundo.",
+      "Don't usar barra colorida grossa na lateral de card ou evento.",
+      "Don't animar padding/width/margin para fingir hover.",
+      "Don't clarear o Studio até ele parecer o escritório, nem sujá-lo de cinza-violeta.",
+      "Don't pôr Instrument Sans em caixa alta de label — isso é DM Mono.",
+      "Don't inventar depoimento, case ou métrica de concorrente na superfície."
+    ]
+  }
+}

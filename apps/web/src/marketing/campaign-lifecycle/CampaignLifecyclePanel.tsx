@@ -61,44 +61,46 @@ export function CampaignLifecyclePanel({ campaignId, lifecycle, onAdvanced, noti
         </div>
       </header>
 
-      <p role="status">
-        <span className="mk-muted">{copy.currentLabel}: </span>
-        <strong>{campaignLifecycleLabel[current]}</strong>
-        <span className="mk-muted"> ({current})</span>
-      </p>
+      <div className="mk-wizard-fields">
+        <p role="status">
+          <span className="mk-muted">{copy.currentLabel}: </span>
+          <strong>{campaignLifecycleLabel[current]}</strong>
+          <span className="mk-muted"> ({current})</span>
+        </p>
 
-      <ol className="mk-stack" style={{ listStyle: 'none', padding: 0, margin: '0.75rem 0 0', display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-        {ORDER.map((step) => {
-          const active = step === current
-          return (
-            <li
-              key={step}
-              aria-current={active ? 'step' : undefined}
-              className="mk-muted"
-              style={active ? { color: 'inherit', fontWeight: 600 } : undefined}
+        <ol className="mk-stack--inline">
+          {ORDER.map((step) => {
+            const active = step === current
+            return (
+              <li
+                key={step}
+                aria-current={active ? 'step' : undefined}
+                className="mk-muted"
+                style={active ? { color: 'inherit', fontWeight: 600 } : undefined}
+              >
+                {campaignLifecycleLabel[step]}
+              </li>
+            )
+          })}
+        </ol>
+
+        <div className="mk-page-actions">
+          {next ? (
+            <button
+              type="button"
+              className="mk-button mk-button--secondary"
+              disabled={busy}
+              onClick={() => void advance()}
             >
-              {campaignLifecycleLabel[step]}
-            </li>
-          )
-        })}
-      </ol>
+              {busy ? 'Avançando…' : `${copy.advanceCta} ${campaignLifecycleLabel[next]}`}
+            </button>
+          ) : (
+            <p className="mk-muted" role="status">{copy.terminal}</p>
+          )}
+        </div>
 
-      <div className="mk-page-actions" style={{ marginTop: '1rem' }}>
-        {next ? (
-          <button
-            type="button"
-            className="mk-button mk-button--secondary"
-            disabled={busy}
-            onClick={() => void advance()}
-          >
-            {busy ? 'Avançando…' : `${copy.advanceCta} ${campaignLifecycleLabel[next]}`}
-          </button>
-        ) : (
-          <p className="mk-muted" role="status">{copy.terminal}</p>
-        )}
+        {error ? <p role="alert" className="mk-field__error">{error}</p> : null}
       </div>
-
-      {error ? <p role="alert" className="mk-field__error">{error}</p> : null}
     </section>
   )
 }

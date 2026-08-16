@@ -2,15 +2,17 @@ import { useEffect, useState, type FormEvent } from 'react'
 import type { BusinessDiscoverySnapshot } from '@forma/contracts'
 import type { CompetitorAdSnapshot } from './types'
 import type { IdentityMarketingClient } from './identityApi'
-import { competitorCoverageBadge, competitorSourceBadge } from './identityApi'
+import { competitorSourceBadge } from './identityApi'
 import { identityCopy } from './copy'
-import { CoverageBadge, DataSourceBadge } from './DataSourceBadge'
 import { marketingApi, toMessage } from '../api'
+import { Button, Field, Input, Textarea } from '../ui'
 
 type Props = {
   brandId: string
   client: IdentityMarketingClient
   initialAds?: CompetitorAdSnapshot[]
+  /** When nested under Conexões details — skip duplicate title. */
+  embedded?: boolean
 }
 
 function splitCsv(value: string): string[] {
@@ -18,9 +20,9 @@ function splitCsv(value: string): string[] {
 }
 
 /**
- * Competitor Intel — transparência pública ≠ métricas da conta; sem ROAS de concorrente.
+ * Competitor Intel — lista e importação, sem badges nem disclaimers empilhados.
  */
-export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props) {
+export function CompetitorIntelPanel({ brandId, client, initialAds = [], embedded = false }: Props) {
   const [ads, setAds] = useState<CompetitorAdSnapshot[]>(initialAds)
   const [discovery, setDiscovery] = useState<BusinessDiscoverySnapshot[]>([])
   const [competitorName, setCompetitorName] = useState('')
@@ -80,7 +82,7 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
     try {
       const snapshot = await marketingApi.fetchBusinessDiscovery(brandId, discoveryUsername)
       setDiscovery(await marketingApi.listBusinessDiscovery(brandId))
-      setNotice(`Benchmark @${snapshot.username}: ${snapshot.followersCount ?? '—'} seguidores.`)
+      setNotice(`@${snapshot.username}: ${snapshot.followersCount ?? '—'} seguidores`)
       setDiscoveryUsername('')
     } catch (err) {
       setError(toMessage(err))
@@ -122,11 +124,10 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
         source: 'assisted_import',
         coverage: 'assisted_recommended',
         snapshotUrl: snapshotUrl.trim() || undefined,
-        bodies: body.trim() ? [body.trim()] : ['(sem texto — importação assistida)'],
+        bodies: body.trim() ? [body.trim()] : ['(sem texto)'],
         platforms: ['instagram'],
         active: true,
         importedAt: new Date().toISOString(),
-        notes: 'Importação assistida — cobertura BR via API limitada.',
       }
       await client.importAssistedAd(snapshot)
       setCompetitorName('')
@@ -143,44 +144,40 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
   const actionsBusy = busy || searching
 
   return (
-    <section className="mk-panel mk-reveal" aria-labelledby="identity-competitor-intel-title">
-      <header className="mk-page-header">
-        <div>
-          <p className="mk-eyebrow">{isMock ? 'Workbench · Intel' : 'Identity · Intel'}</p>
-          <h2 id="identity-competitor-intel-title">{copy.title}</h2>
-          <p className="mk-page-lede">{copy.lede}</p>
-        </div>
+    <section className="mk-identity-block" aria-labelledby={embedded ? undefined : 'identity-competitor-intel-title'}>
+      <header className="mk-identity-block__header">
+        {embedded ? null : (
+          <div>
+            <h3 id="identity-competitor-intel-title">{copy.title}</h3>
+          </div>
+        )}
+        <Button type="button" variant="quiet" onClick={() => void refresh()} loading={actionsBusy}>
+          {copy.listCta}
+        </Button>
       </header>
 
-      <p className="mk-muted">{copy.coverageBr}</p>
-      <p className="mk-muted">{copy.neverRoas}</p>
-      <p className="mk-muted">{copy.scaleProxyNote}</p>
-      {isMock ? <p className="mk-muted">{copy.localOnly}</p> : null}
-
       {!isMock ? (
-        <form className="mk-stack" onSubmit={(event) => void onDiscovery(event)} style={{ marginTop: '1.25rem' }}>
-          <p className="mk-eyebrow">{copy.discoveryTitle}</p>
-          <p className="mk-muted">{copy.discoveryHint}</p>
-          <label className="mk-field">
-            <span className="mk-field__label">{copy.discoveryUsername}</span>
-            <input
-              className="mk-input"
+        <form className="mk-wizard-fields" onSubmit={(event) => void onDiscovery(event)}>
+          <h4>{copy.discoveryTitle}</h4>
+          <Field label={copy.discoveryUsername}>
+            <Input
               value={discoveryUsername}
               onChange={(e) => setDiscoveryUsername(e.target.value)}
               placeholder="marca_concorrente"
               required
             />
-          </label>
-          <button type="submit" className="mk-button mk-button--secondary" disabled={actionsBusy}>
-            {copy.discoveryCta}
-          </button>
+          </Field>
+          <div className="mk-page-actions">
+            <Button type="submit" variant="secondary" loading={actionsBusy}>
+              {copy.discoveryCta}
+            </Button>
+          </div>
           {discovery.length > 0 ? (
-            <ul className="mk-stack" style={{ listStyle: 'none', padding: 0 }}>
+            <ul className="mk-identity-plain-list mk-stack--list">
               {discovery.slice(0, 5).map((item) => (
-                <li key={item.id} className="mk-muted">
+                <li key={item.id}>
                   @{item.username}: {item.followersCount?.toLocaleString('pt-BR') ?? '—'} seguidores
                   {item.mediaCount != null ? ` · ${item.mediaCount} posts` : ''}
-                  {' — benchmark público, sem ROAS.'}
                 </li>
               ))}
             </ul>
@@ -188,85 +185,51 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
         </form>
       ) : null}
 
-      <form className="mk-stack" onSubmit={(event) => void onSearch(event)} style={{ marginTop: '1.25rem' }}>
-        <p className="mk-eyebrow">{copy.searchTitle}</p>
-        <p className="mk-muted">{copy.searchHint}</p>
-        <label className="mk-field">
-          <span className="mk-field__label">Nome do concorrente</span>
-          <input
-            className="mk-input"
-            value={searchName}
-            onChange={(e) => setSearchName(e.target.value)}
-            placeholder="Ex.: Rival UE"
-          />
-        </label>
-        <div className="mk-form-grid mk-form-grid--2">
-          <label className="mk-field">
-            <span className="mk-field__label">{copy.pageIdsLabel}</span>
-            <input
-              className="mk-input"
-              value={pageIds}
-              onChange={(e) => setPageIds(e.target.value)}
-              placeholder="123456789"
-              required
-            />
-          </label>
-          <label className="mk-field">
-            <span className="mk-field__label">{copy.countriesLabel}</span>
-            <input
-              className="mk-input"
-              value={countries}
-              onChange={(e) => setCountries(e.target.value)}
-              placeholder="BR ou DE,FR"
-              required
-            />
-          </label>
-        </div>
-        <div className="mk-page-actions">
-          <button type="submit" className="mk-button mk-button--primary" disabled={actionsBusy}>
-            {searching ? copy.searchBusy : isMock ? copy.searchCtaMock : copy.searchCta}
-          </button>
-        </div>
-      </form>
+      <details className="mk-advanced-fields mk-brand-disclosure">
+        <summary>
+          <span><strong>{copy.searchTitle}</strong></span>
+        </summary>
+        <form className="mk-brand-disclosure__content mk-wizard-fields" onSubmit={(event) => void onSearch(event)}>
+          <Field label="Nome do concorrente">
+            <Input value={searchName} onChange={(e) => setSearchName(e.target.value)} placeholder="Ex.: Rival" />
+          </Field>
+          <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
+            <Field label={copy.pageIdsLabel}>
+              <Input value={pageIds} onChange={(e) => setPageIds(e.target.value)} placeholder="123456789" required />
+            </Field>
+            <Field label={copy.countriesLabel}>
+              <Input value={countries} onChange={(e) => setCountries(e.target.value)} placeholder="BR" required />
+            </Field>
+          </div>
+          <div className="mk-page-actions">
+            <Button type="submit" loading={actionsBusy}>
+              {searching ? copy.searchBusy : isMock ? copy.searchCtaMock : copy.searchCta}
+            </Button>
+          </div>
+        </form>
+      </details>
 
-      <form className="mk-stack" onSubmit={(event) => void onImport(event)} style={{ marginTop: '1.5rem' }}>
-        <p className="mk-eyebrow">{copy.importHint}</p>
-        <label className="mk-field">
-          <span className="mk-field__label">Nome do concorrente</span>
-          <input
-            className="mk-input"
-            value={competitorName}
-            onChange={(e) => setCompetitorName(e.target.value)}
-            placeholder="Ex.: Rival BR"
-          />
-        </label>
-        <label className="mk-field">
-          <span className="mk-field__label">URL Ad Library</span>
-          <input
-            className="mk-input"
-            type="url"
-            value={snapshotUrl}
-            onChange={(e) => setSnapshotUrl(e.target.value)}
-            placeholder="https://www.facebook.com/ads/library/?id=…"
-          />
-        </label>
-        <label className="mk-field">
-          <span className="mk-field__label">Texto do anúncio</span>
-          <textarea
-            className="mk-input"
-            rows={3}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            placeholder="Cole o copy público — sem inventar ROAS."
-          />
-        </label>
+      <form className="mk-wizard-fields" onSubmit={(event) => void onImport(event)}>
+        <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
+          <Field label="Nome do concorrente">
+            <Input value={competitorName} onChange={(e) => setCompetitorName(e.target.value)} placeholder="Ex.: Rival BR" />
+          </Field>
+          <Field label="URL Ad Library">
+            <Input
+              type="url"
+              value={snapshotUrl}
+              onChange={(e) => setSnapshotUrl(e.target.value)}
+              placeholder="https://www.facebook.com/ads/library/?id=…"
+            />
+          </Field>
+        </div>
+        <Field label="Texto do anúncio">
+          <Textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Cole o copy público" />
+        </Field>
         <div className="mk-page-actions">
-          <button type="button" className="mk-button mk-button--secondary" onClick={() => void refresh()} disabled={actionsBusy}>
-            Listar
-          </button>
-          <button type="submit" className="mk-button mk-button--primary" disabled={actionsBusy}>
+          <Button type="submit" loading={actionsBusy}>
             {isMock ? copy.importCtaMock : copy.importCta}
-          </button>
+          </Button>
         </div>
       </form>
 
@@ -276,29 +239,22 @@ export function CompetitorIntelPanel({ brandId, client, initialAds = [] }: Props
       {ads.length === 0 ? (
         <p className="mk-muted">{isMock ? copy.emptyMock : copy.empty}</p>
       ) : (
-        <ul className="mk-stack" style={{ listStyle: 'none', padding: 0, marginTop: '1.5rem' }}>
+        <ul className="mk-identity-ad-list">
           {ads.map((ad) => {
-            const sourceBadge = competitorSourceBadge(ad.source)
-            const coverageBadge = competitorCoverageBadge(ad.coverage)
+            const source = competitorSourceBadge(ad.source)
             return (
-              <li key={ad.id} className="mk-panel" style={{ padding: '1rem' }}>
-                <div className="mk-page-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <li key={ad.id}>
+                <div className="mk-identity-ad-list__head">
                   <strong>{ad.competitorName}</strong>
-                  <span className="mk-page-actions" style={{ gap: '0.5rem' }}>
-                    <DataSourceBadge badge={sourceBadge} />
-                    <CoverageBadge badge={coverageBadge} />
-                  </span>
+                  <span className="mk-muted">{source.label}</span>
                 </div>
                 {ad.bodies[0] ? <p>{ad.bodies[0]}</p> : null}
                 {ad.euTotalReach != null ? (
-                  <p className="mk-muted">
-                    Reach UE (transparência): {ad.euTotalReach.toLocaleString('pt-BR')} — não é ROAS.
-                  </p>
+                  <p className="mk-muted">Reach UE: {ad.euTotalReach.toLocaleString('pt-BR')}</p>
                 ) : null}
-                {ad.notes ? <p className="mk-muted">{ad.notes}</p> : null}
                 {ad.snapshotUrl ? (
                   <a href={ad.snapshotUrl} target="_blank" rel="noreferrer">
-                    Abrir na Ad Library
+                    Ad Library
                   </a>
                 ) : null}
               </li>

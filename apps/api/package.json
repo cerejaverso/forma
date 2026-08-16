@@ -11,7 +11,7 @@
     "reset-password": "tsx src/reset-password.ts",
     "lint": "eslint src test --max-warnings=0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test test/*.test.ts test/brand-profile/*.test.ts test/content-studio/*.test.ts test/meta/*.test.ts test/domain/*.test.ts test/ig-audit/*.test.ts"
+    "test": "tsx --test test/*.test.ts test/brand-profile/*.test.ts test/content-studio/*.test.ts test/meta/*.test.ts test/domain/*.test.ts test/ig-audit/*.test.ts test/marketing-skills/*.test.ts"
   },
   "dependencies": {
     "@forma/contracts": "0.1.0",
@@ -22,13 +22,11 @@
     "hono": "^4.12.30",
     "openai": "^6.46.0",
     "sharp": "^0.34.5",
-    "ws": "^8.21.1",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.19.15",
-    "@types/ws": "^8.18.1",
     "eslint": "^10.7.0",
     "globals": "^17.7.0",
     "tsx": "^4.21.0",

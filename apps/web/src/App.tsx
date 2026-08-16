@@ -1401,6 +1401,7 @@ function StudioCanvas({
 
   const studioActions = useMemo<StudioActionsValue>(
     () => ({
+      activeBrandId: activeBrandId ?? null,
       brandCoachHints,
       updatePrompt,
       updatePromptInput,
@@ -1412,6 +1413,7 @@ function StudioCanvas({
       downloadImage,
     }),
     [
+      activeBrandId,
       brandCoachHints,
       deleteNode,
       downloadImage,

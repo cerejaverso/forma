@@ -173,6 +173,7 @@ export function createContentPiece(input: {
   cta?: string
   nextStepLegitimate?: boolean
   visualDirection?: string
+  mixPillar?: 'brand' | 'edu' | 'community'
   sourceBastidorId?: string
   sourcePersonaId?: string
   profile: ContentVoiceProfile
@@ -206,6 +207,7 @@ export function createContentPiece(input: {
     cta: input.cta,
     nextStepLegitimate: input.nextStepLegitimate ?? false,
     visualDirection: input.visualDirection,
+    mixPillar: input.mixPillar,
     voiceBrief,
     sourceBastidorId: input.sourceBastidorId,
     sourcePersonaId: input.sourcePersonaId,

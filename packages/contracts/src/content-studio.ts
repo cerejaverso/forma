@@ -3,6 +3,9 @@ import { z } from 'zod'
 const identifierSchema = z.string().trim().min(1).max(128)
 const isoDateTimeSchema = z.string().datetime({ offset: true })
 
+/** Instagram Curator mix pillar — brand / education / community. */
+export const contentMixPillarOnPieceSchema = z.enum(['brand', 'edu', 'community'])
+
 export const contentFunctionSchema = z.enum([
   'connection',
   'education',
@@ -101,8 +104,13 @@ export const contentPieceSchema = z.object({
   visualDirection: z.string().trim().max(2_000).optional(),
   /** Compact brand voice brief from Agent A (read-only consumption). */
   voiceBrief: z.string().trim().max(8_000).optional(),
+  /** Content mix pillar (Instagram Curator 1/3 rule). */
+  mixPillar: contentMixPillarOnPieceSchema.optional(),
   sourceBastidorId: identifierSchema.optional(),
   sourcePersonaId: identifierSchema.optional(),
+  /** Campaign post created from this piece (bridge). */
+  campaignPostId: identifierSchema.optional(),
+  campaignId: identifierSchema.optional(),
   createdAt: isoDateTimeSchema,
 }).strict()
 export type ContentPiece = z.infer<typeof contentPieceSchema>

@@ -1007,6 +1007,20 @@ export const campaignCreateRequestSchema = z.object({
   /** Wave 1 voice gate: final copy requires validated profile or provisional opt-in. */
   voiceIntent: z.enum(['draft', 'final']).default('draft'),
   allowProvisionalVoice: z.boolean().optional(),
+  /** Structured social brief (seeds plan generation — not free-text notes only). */
+  strategyBrief: z.object({
+    bigIdea: z.string().trim().min(1).max(1_200),
+    audienceInsight: z.string().trim().min(1).max(1_200),
+    messagingFramework: z.array(z.string().trim().min(1).max(400)).min(1).max(8),
+    channelPlan: z.array(z.object({
+      channel: z.string().trim().min(1).max(40),
+      role: z.string().trim().min(1).max(400),
+      formats: z.array(z.string().trim().min(1).max(80)).max(8),
+    }).strict()).min(1).max(12),
+    kpis: z.array(z.string().trim().min(1).max(160)).min(1).max(12),
+    contentPillars: z.array(z.string().trim().min(1).max(160)).min(1).max(8),
+    watchouts: z.array(z.string().trim().min(1).max(300)).max(8),
+  }).strict().optional(),
 }).strict().superRefine(validateCampaignAliases)
 
 export type CampaignCreateRequest = z.infer<typeof campaignCreateRequestSchema>
@@ -1096,6 +1110,8 @@ const campaignPostFields = {
   creativeVariants: z.array(campaignCreativeVariantSchema).max(24).optional(),
   suggestedPlacements: z.array(campaignPlacementPresetSchema).max(12).optional(),
   status: campaignPostStatusSchema.optional(),
+  /** Content Studio piece that seeded this post (piece → campaign bridge). */
+  contentPieceId: identifierSchema.optional(),
 }
 
 export const campaignPostSchema = z.object(campaignPostFields).strict().superRefine((value, context) => {
@@ -1302,3 +1318,4 @@ export * from './content-studio.js'
 export * from './meta-connect.js'
 export * from './prompt-coach.js'
 export * from './ig-audit.js'
+export * from './marketing-skills.js'

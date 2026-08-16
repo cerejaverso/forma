@@ -94,7 +94,7 @@ export function DashboardPage({ user }: { user: User }) {
           <div className="mk-stat-strip">
             <Link href="/app/brands"><Shapes /><span><strong>{brands.length}</strong><small>{brands.length === 1 ? 'marca pronta' : 'marcas prontas'}</small></span><ArrowRight /></Link>
             <Link href="/app/campaigns"><Megaphone /><span><strong>{campaigns.length}</strong><small>{campaigns.length === 1 ? 'campanha' : 'campanhas'}</small></span><ArrowRight /></Link>
-            <Link href="/app/library"><Images /><span><strong>{assetCount}</strong><small>ativos organizados</small></span><ArrowRight /></Link>
+            <Link href="/app/library"><Images /><span><strong>{assetCount}</strong><small>{assetCount === 1 ? 'ativo organizado' : 'ativos organizados'}</small></span><ArrowRight /></Link>
           </div>
         )}
       </section>

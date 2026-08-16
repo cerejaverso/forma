@@ -232,3 +232,12 @@ export {
 
 export { coachPrompt } from '../prompt-coach/prompt-coach-service.js'
 export { coachCreativeDirection } from '../prompt-coach/coach-creative-direction.js'
+
+export { listSkillMetas, getSkillDefinition, requireSkillDefinition } from '../marketing-skills/registry.js'
+export { createMarketingSkillRunner, MarketingSkillRunner } from '../marketing-skills/runner.js'
+export type { SkillRunContext, MarketingSkillRunnerOptions } from '../marketing-skills/runner.js'
+export { MarketingSkillsRepository } from '../marketing-skills/repository.js'
+export { registerMarketingSkillsRoutes } from '../marketing-skills/register-routes.js'
+export type { MarketingSkillsRouteDeps } from '../marketing-skills/register-routes.js'
+export { computeContentMixSnapshot, buildGridPreview } from '../marketing-skills/content-mix.js'
+export { previewSkillOutput } from '../marketing-skills/preview.js'

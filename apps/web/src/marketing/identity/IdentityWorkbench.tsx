@@ -44,7 +44,7 @@ export function IdentityWorkbench({ brandId = 'brand_identity_demo' }: { brandId
   }
 
   return (
-    <div className="mk-stack" data-identity-workbench={brandId}>
+    <div className="mk-wizard-fields" data-identity-workbench={brandId}>
       <BrandProfilePanel brandId={brandId} client={client} initial={seed.profile} />
       <MetaConnectPanel
         brandId={brandId}

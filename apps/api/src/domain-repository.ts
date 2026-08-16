@@ -63,6 +63,8 @@ export type CampaignRecord = {
   postsPerWeek: number
   frequency: string
   notes: string
+  /** Structured social brief that seeds plan generation. */
+  strategyBrief: Record<string, unknown> | null
   status: string
   /** Forma performance lifecycle — orthogonal to `status` (planning). */
   lifecycle: FormaCampaignLifecycle
@@ -93,7 +95,9 @@ export type CampaignWrite = Pick<
   | 'postsPerWeek'
   | 'frequency'
   | 'notes'
->
+> & {
+  strategyBrief?: Record<string, unknown> | null
+}
 
 export type CampaignPostRecord = {
   id: string
@@ -114,6 +118,7 @@ export type CampaignPostRecord = {
   altText: string
   utm: Record<string, string>
   creativeAssetId: string | null
+  contentPieceId: string | null
   creativeVariants: CampaignCreativeVariantRecord[]
   createdAt: string
   updatedAt: string
@@ -142,7 +147,14 @@ export type CampaignPlanData = {
   kpis: string[]
   posts: Array<Omit<
     CampaignPostRecord,
-    'id' | 'campaignId' | 'position' | 'creativeAssetId' | 'creativeVariants' | 'createdAt' | 'updatedAt'
+    | 'id'
+    | 'campaignId'
+    | 'position'
+    | 'creativeAssetId'
+    | 'contentPieceId'
+    | 'creativeVariants'
+    | 'createdAt'
+    | 'updatedAt'
   >>
 }
 
@@ -228,6 +240,12 @@ function campaignFromRow(row: Row): CampaignRecord {
     postsPerWeek: rowNumber(row, 'posts_per_week'),
     frequency: rowString(row, 'frequency'),
     notes: rowString(row, 'notes'),
+    strategyBrief: (() => {
+      const raw = rowNullableString(row, 'strategy_brief_json')
+      if (!raw) return null
+      const parsed = parseJson(raw, null)
+      return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null
+    })(),
     status: rowString(row, 'status'),
     lifecycle: campaignLifecycleFromRow(row),
     engine: rowString(row, 'engine'),
@@ -264,6 +282,7 @@ function postFromRow(row: Row): CampaignPostRecord {
     altText: rowString(row, 'alt_text'),
     utm: parseJson(rowString(row, 'utm_json'), {}),
     creativeAssetId: rowNullableString(row, 'creative_asset_id'),
+    contentPieceId: rowNullableString(row, 'content_piece_id'),
     creativeVariants: [],
     createdAt: rowString(row, 'created_at'),
     updatedAt: rowString(row, 'updated_at'),
@@ -286,13 +305,13 @@ function creativeVariantFromRow(row: Row): CampaignCreativeVariantRecord {
 
 const campaignColumns = `id, user_id, brand_id, title, theme, objective, offer,
   channels_json, start_date, end_date, timezone, posts_per_week, frequency, notes,
-  status, lifecycle, engine, plan_summary, big_idea, audience_insight, conversion_strategy,
-  cadence_rationale, creative_direction, content_pillars_json, kpis_json,
+  strategy_brief_json, status, lifecycle, engine, plan_summary, big_idea, audience_insight,
+  conversion_strategy, cadence_rationale, creative_direction, content_pillars_json, kpis_json,
   created_at, updated_at`
 
 const postColumns = `id, campaign_id, position, publish_at, channel, format, pillar,
   title, objective, hook, caption, cta, hashtags_json, creative_brief, asset_ids_json,
-  alt_text, utm_json, creative_asset_id, created_at, updated_at`
+  alt_text, utm_json, creative_asset_id, content_piece_id, created_at, updated_at`
 
 const creativeVariantColumns = `id, campaign_id, post_id, placement, aspect_ratio,
   asset_id, include_logo, created_at, updated_at`
@@ -507,12 +526,14 @@ export class DomainRepository {
       sql: `INSERT INTO campaigns(
         id, user_id, brand_id, title, theme, objective, offer, channels_json,
         start_date, end_date, timezone, posts_per_week, frequency, notes,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        strategy_brief_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         id, userId, input.brandId, input.title, input.theme, input.objective, input.offer,
         JSON.stringify(input.channels), input.startDate, input.endDate, input.timezone,
-        input.postsPerWeek, input.frequency, input.notes, now, now,
+        input.postsPerWeek, input.frequency, input.notes,
+        input.strategyBrief ? JSON.stringify(input.strategyBrief) : null,
+        now, now,
       ],
     }]
     const uniqueResources = new Map(resources.map((resource) => [resource.assetId, resource]))
@@ -635,6 +656,48 @@ export class DomainRepository {
     }))
     if (statements.length > 0) await this.#database.batch(statements, 'write')
     return this.getCampaign(userId, campaignId)
+  }
+
+  async appendCampaignPost(
+    userId: string,
+    campaignId: string,
+    post: {
+      publishAt: string
+      channel: string
+      format: string
+      pillar: string
+      title: string
+      objective: string
+      hook: string
+      caption: string
+      cta: string
+      hashtags: string[]
+      creativeBrief: string
+      assetIds: string[]
+      altText: string
+      utm: Record<string, string>
+      contentPieceId?: string | null
+    },
+  ) {
+    const bundle = await this.getCampaign(userId, campaignId)
+    if (!bundle) return null
+    const now = new Date().toISOString()
+    const position = bundle.posts.length
+    const id = randomUUID()
+    await this.#database.execute({
+      sql: `INSERT INTO campaign_posts(
+        id, campaign_id, position, publish_at, channel, format, pillar, title,
+        objective, hook, caption, cta, hashtags_json, creative_brief,
+        asset_ids_json, alt_text, utm_json, content_piece_id, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        id, campaignId, position, post.publishAt, post.channel, post.format,
+        post.pillar, post.title, post.objective, post.hook, post.caption, post.cta,
+        JSON.stringify(post.hashtags), post.creativeBrief, JSON.stringify(post.assetIds),
+        post.altText, JSON.stringify(post.utm), post.contentPieceId ?? null, now, now,
+      ],
+    })
+    return this.getCampaignPost(userId, campaignId, id)
   }
 
   async replaceCampaignPlan(

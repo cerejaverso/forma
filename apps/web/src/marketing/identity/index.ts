@@ -42,6 +42,7 @@ export { MetaConnectPanel } from './MetaConnectPanel'
 export { CompetitorIntelPanel } from './CompetitorIntelPanel'
 export { BrandIdentitySection } from './BrandIdentitySection'
 export { IdentityWorkbench } from './IdentityWorkbench'
+export { proposeProfileFromSources, mergeProposalIntoProfile } from './proposeProfileFromSources'
 
 /** Módulos de UI de identidade — Settings/Hub usam BrandIdentitySection. */
 export const IDENTITY_UI_MODULES = [

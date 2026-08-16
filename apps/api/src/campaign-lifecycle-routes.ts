@@ -11,10 +11,13 @@ import {
   type MeasuredCampaignSignal,
 } from './brand-profile/profile-from-measured.js'
 import type { DomainRepository } from './domain-repository.js'
+import type { MarketingSkillsRepository } from './marketing-skills/repository.js'
+import type { NextContentIdea } from '@forma/contracts'
 
 export type CampaignLifecycleRouteDeps = {
   repository: Pick<DomainRepository, 'getCampaign' | 'updateCampaignLifecycle'>
   brandProfiles?: Pick<BrandProfileRepository, 'getByBrandId' | 'save'>
+  skills?: Pick<MarketingSkillsRepository, 'saveNextContentIdea'>
   getUserId: (c: Context) => string
   now?: () => string
 }
@@ -208,5 +211,89 @@ export function registerCampaignLifecycleRoutes<E extends Env>(
       proposal,
       profile: saved,
     })
+  })
+
+  /**
+   * Measured → next content ideas with origin metrics (closes the learning loop).
+   */
+  app.post('/api/campaigns/:id/lifecycle/measured-next-content', async (c) => {
+    const userId = deps.getUserId(c)
+    const campaignId = c.req.param('id')
+    const bundle = await deps.repository.getCampaign(userId, campaignId)
+    if (!bundle) {
+      return errorJson(c, 404, 'CAMPAIGN_NOT_FOUND', 'Campanha não encontrada.')
+    }
+    if (bundle.campaign.lifecycle !== 'measured') {
+      return errorJson(
+        c,
+        422,
+        'campaign_lifecycle_not_measured',
+        `Campanha precisa estar em measured (atual: ${bundle.campaign.lifecycle}).`,
+      )
+    }
+    if (!deps.skills) {
+      return errorJson(c, 503, 'DATABASE_NOT_CONFIGURED', 'Fila de próximo conteúdo indisponível.')
+    }
+
+    const bodySchema = measuredProfileUpdateBodySchema.extend({
+      ideas: z.array(z.object({
+        title: z.string().trim().min(1).max(200),
+        mixPillar: z.enum(['brand', 'edu', 'community']),
+        format: z.enum(['feed_static', 'carousel', 'reel', 'tiktok', 'stories']),
+        angle: z.string().trim().min(1).max(800),
+      }).strict()).min(1).max(8).optional(),
+    }).strict()
+
+    const parsed = await parseBody(c, bodySchema)
+    if (!parsed.ok) return parsed.response
+
+    const stamp = now()
+    const defaults = parsed.data.ideas ?? [
+      {
+        title: `Dobrar o que performou em ${bundle.campaign.title}`,
+        mixPillar: 'brand' as const,
+        format: 'reel' as const,
+        angle: parsed.data.observations?.[0]
+          || `Repetir o ângulo vencedor da campanha ${bundle.campaign.title} com prova nova.`,
+      },
+      {
+        title: 'Educar a partir do aprendizado measured',
+        mixPillar: 'edu' as const,
+        format: 'carousel' as const,
+        angle: parsed.data.patternsObserved?.[0]
+          || 'Transformar o insight measured em carrossel educativo.',
+      },
+      {
+        title: 'Conversa com a comunidade',
+        mixPillar: 'community' as const,
+        format: 'stories' as const,
+        angle: 'Pergunta aberta a partir do que a campanha mostrou.',
+      },
+    ]
+
+    const ideas: NextContentIdea[] = []
+    for (const draft of defaults) {
+      const idea: NextContentIdea = {
+        id: randomUUID(),
+        brandId: bundle.campaign.brandId,
+        title: draft.title,
+        mixPillar: draft.mixPillar,
+        format: draft.format,
+        angle: draft.angle,
+        source: 'measured',
+        originCampaignId: campaignId,
+        originMetrics: parsed.data.metrics,
+        status: 'proposed',
+        createdAt: stamp,
+        updatedAt: stamp,
+      }
+      ideas.push(await deps.skills.saveNextContentIdea(idea))
+    }
+
+    return c.json({
+      campaignId,
+      brandId: bundle.campaign.brandId,
+      ideas,
+    }, 201)
   })
 }

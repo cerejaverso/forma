@@ -111,93 +111,95 @@ export function BastidoresPanel({ brandId }: Props) {
         </div>
       </header>
 
-      <form className="mk-stack" onSubmit={(event) => void onCreate(event)}>
-        <label className="mk-field">
-          <span className="mk-field__label">Categoria</span>
-          <select
-            className="mk-input"
-            value={category}
-            onChange={(event) => setCategory(event.target.value as BastidorCategory)}
-          >
-            {categories.map((value) => (
-              <option key={value} value={value}>{bastidorCategoryLabel[value] ?? value}</option>
-            ))}
-          </select>
-        </label>
-        <label className="mk-field">
-          <span className="mk-field__label">Cena</span>
-          <textarea
-            className="mk-input"
-            rows={3}
-            value={scene}
-            onChange={(event) => setScene(event.target.value)}
-            placeholder="O que aconteceu — concreto, observável, sem polimento."
-            required
-          />
-        </label>
-        <label className="mk-field">
-          <span className="mk-field__label">Por que importa (opcional)</span>
-          <input
-            className="mk-input"
-            value={whyItMatters}
-            onChange={(event) => setWhyItMatters(event.target.value)}
-            placeholder="O que o público reconhece nessa cena"
-          />
-        </label>
-        <label className="mk-field">
-          <span className="mk-field__label">Detalhes a capturar (opcional)</span>
-          <input
-            className="mk-input"
-            value={details}
-            onChange={(event) => setDetails(event.target.value)}
-            placeholder="Separe por vírgulas: lote, craquelado, luz da manhã"
-          />
-        </label>
-        <div className="mk-page-actions">
-          <button type="button" className="mk-button mk-button--secondary" onClick={() => void load()} disabled={busy}>
-            {copy.reloadCta}
-          </button>
-          <button type="submit" className="mk-button mk-button--primary" disabled={busy}>
-            {copy.createCta}
-          </button>
-        </div>
-      </form>
+      <div className="mk-wizard-fields">
+        <form className="mk-wizard-fields" onSubmit={(event) => void onCreate(event)}>
+          <label className="mk-field">
+            <span className="mk-field__label">Categoria</span>
+            <select
+              className="mk-input"
+              value={category}
+              onChange={(event) => setCategory(event.target.value as BastidorCategory)}
+            >
+              {categories.map((value) => (
+                <option key={value} value={value}>{bastidorCategoryLabel[value] ?? value}</option>
+              ))}
+            </select>
+          </label>
+          <label className="mk-field">
+            <span className="mk-field__label">Cena</span>
+            <textarea
+              className="mk-input"
+              rows={3}
+              value={scene}
+              onChange={(event) => setScene(event.target.value)}
+              placeholder="O que aconteceu — concreto, observável, sem polimento."
+              required
+            />
+          </label>
+          <label className="mk-field">
+            <span className="mk-field__label">Por que importa (opcional)</span>
+            <input
+              className="mk-input"
+              value={whyItMatters}
+              onChange={(event) => setWhyItMatters(event.target.value)}
+              placeholder="O que o público reconhece nessa cena"
+            />
+          </label>
+          <label className="mk-field">
+            <span className="mk-field__label">Detalhes a capturar (opcional)</span>
+            <input
+              className="mk-input"
+              value={details}
+              onChange={(event) => setDetails(event.target.value)}
+              placeholder="Separe por vírgulas: lote, craquelado, luz da manhã"
+            />
+          </label>
+          <div className="mk-page-actions">
+            <button type="button" className="mk-button mk-button--secondary" onClick={() => void load()} disabled={busy}>
+              {copy.reloadCta}
+            </button>
+            <button type="submit" className="mk-button mk-button--primary" disabled={busy}>
+              {copy.createCta}
+            </button>
+          </div>
+        </form>
 
-      {error ? <p role="alert" className="mk-field__error">{error}</p> : null}
+        {error ? <p role="alert" className="mk-field__error">{error}</p> : null}
 
-      {items.length === 0 ? (
-        <p className="mk-muted">{copy.empty}</p>
-      ) : (
-        <ul className="mk-stack" style={{ listStyle: 'none', padding: 0, marginTop: '1.5rem' }}>
-          {items.map((item) => {
-            const next = nextStatus(item.status)
-            return (
-              <li key={item.id} className="mk-panel" style={{ padding: '1rem' }}>
-                <div className="mk-page-actions" style={{ justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                  <span className="mk-status">
-                    {bastidorCategoryLabel[item.category] ?? item.category}
-                    {' · '}
-                    {bastidorStatusLabel[item.status] ?? item.status}
-                    {typeof item.score === 'number' ? ` · score ${item.score}` : null}
-                  </span>
-                  {next ? (
-                    <button
-                      type="button"
-                      className="mk-button mk-button--secondary"
-                      disabled={busy}
-                      onClick={() => void advance(item)}
-                    >
-                      {next === 'usable' ? copy.markUsable : copy.markUsed}
-                    </button>
-                  ) : null}
-                </div>
-                <p>{item.scene}</p>
-                {item.whyItMatters ? <p className="mk-muted">{item.whyItMatters}</p> : null}
-              </li>
-            )
-          })}
-        </ul>
-      )}
+        {items.length === 0 ? (
+          <p className="mk-muted">{copy.empty}</p>
+        ) : (
+          <ul className="mk-stack--list">
+            {items.map((item) => {
+              const next = nextStatus(item.status)
+              return (
+                <li key={item.id}>
+                  <div className="mk-page-actions" style={{ justifyContent: 'space-between' }}>
+                    <span className="mk-status">
+                      {bastidorCategoryLabel[item.category] ?? item.category}
+                      {' · '}
+                      {bastidorStatusLabel[item.status] ?? item.status}
+                      {typeof item.score === 'number' ? ` · score ${item.score}` : null}
+                    </span>
+                    {next ? (
+                      <button
+                        type="button"
+                        className="mk-button mk-button--secondary"
+                        disabled={busy}
+                        onClick={() => void advance(item)}
+                      >
+                        {next === 'usable' ? copy.markUsable : copy.markUsed}
+                      </button>
+                    ) : null}
+                  </div>
+                  <p>{item.scene}</p>
+                  {item.whyItMatters ? <p className="mk-muted">{item.whyItMatters}</p> : null}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
     </section>
   )
 }

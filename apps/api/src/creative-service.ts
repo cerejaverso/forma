@@ -592,6 +592,11 @@ export function createCampaignCreativeService(options: {
   imageService: ImageGenerationService
   assetStore: AssetStore
   repository: DomainRepository
+  /** Optional Brand Aesthetic Guide loader (photography + grid don'ts). */
+  getAestheticGuide?: (brandId: string) => Promise<{
+    photographyStyle?: string
+    gridDont?: string[]
+  } | null>
 }) {
   return {
     async generatePost(params: {
@@ -673,6 +678,9 @@ export function createCampaignCreativeService(options: {
       let callsAttempted = 0
       let campaign = params.bundle
 
+      const aesthetic = options.getAestheticGuide
+        ? await options.getAestheticGuide(params.brand.id)
+        : null
       const creativeCoach = coachCreativeDirection(
         {
           objective: params.post.objective,
@@ -685,6 +693,8 @@ export function createCampaignCreativeService(options: {
           voice: params.brand.voice,
           preferredTerms: params.brand.preferredTerms,
           forbiddenTerms: params.brand.forbiddenTerms,
+          visualStyle: aesthetic?.photographyStyle || params.brand.visualStyle,
+          imageNegatives: aesthetic?.gridDont,
         },
       )
       if (creativeCoach.blocked) {

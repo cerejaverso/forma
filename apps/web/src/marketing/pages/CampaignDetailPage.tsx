@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marketingApi, ApiError, toMessage } from '../api'
 import { setActiveBrand } from '../activeBrand'
-import { CampaignLifecyclePanel, MeasuredProfileProposal } from '../campaign-lifecycle'
+import { CampaignLifecyclePanel, CreativeTestBoardPanel, MeasuredProfileProposal } from '../campaign-lifecycle'
 import { Link } from '../routes'
 import type { Campaign, CampaignCreativeVariant, CampaignPlacement, CampaignPlan, CampaignPost, CampaignPlacementPreset, GenerationAspectRatio } from '../types'
 import { Button, InlineError, PageHeader, Segmented, Skeleton, type Notify } from '../ui'
@@ -767,6 +767,12 @@ export function CampaignDetailPage({ campaignId, notify }: { campaignId: string;
         campaignId={campaign.id}
         brandId={campaign.brandId}
         lifecycle={campaign.lifecycle}
+        notify={notify}
+      />
+
+      <CreativeTestBoardPanel
+        brandId={campaign.brandId}
+        campaignId={campaign.id}
         notify={notify}
       />
 

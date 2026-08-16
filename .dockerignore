@@ -1,0 +1,52 @@
+# Dependencies and caches
+node_modules
+**/node_modules
+.npm
+.pnpm-store
+.turbo
+.vite
+.cache
+.tmp
+tmp
+coverage
+*.tsbuildinfo
+
+# Build outputs (rebuilt in the image)
+dist
+**/dist
+build
+apps/web/dist
+apps/api/dist
+packages/contracts/dist
+
+# Secrets / local env
+.env
+.env.*
+!.env.example
+!.env.docker.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Git / editor / agents
+.git
+.github
+.cursor
+.codex
+.impeccable
+.worktrees
+.vscode
+.idea
+**/.DS_Store
+*.log
+npm-debug.log*
+
+# Docs and tests (not needed at runtime)
+docs
+**/*.md
+!apps/api/README.md
+apps/api/test
+**/*.test.ts
+**/eslint.config.js
+scripts
+.browser-fixture-server.ts

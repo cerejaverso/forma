@@ -17,6 +17,7 @@ import { CampaignEditorPage } from './marketing/pages/CampaignEditorPage'
 import { CampaignsPage } from './marketing/pages/CampaignsPage'
 import { DashboardPage } from './marketing/pages/DashboardPage'
 import { LibraryPage } from './marketing/pages/LibraryPage'
+import { MetaOAuthCallbackPage } from './marketing/pages/MetaOAuthCallbackPage'
 
 const StudioApp = lazy(() => import('./App'))
 
@@ -145,6 +146,7 @@ export default function MarketingRoot() {
   const campaignMatch = pathname.match(/^\/app\/campaigns\/([^/]+)$/)
 
   if (pathname === '/app') page = <DashboardPage user={user} />
+  else if (pathname === '/app/meta/oauth/callback') page = <MetaOAuthCallbackPage />
   else if (pathname === '/admin') {
     if (user.role !== 'admin') {
       page = (

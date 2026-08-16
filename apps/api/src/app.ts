@@ -34,12 +34,12 @@ import {
   type MetaConnection,
   type MetaInsightSyncResult,
 } from '@forma/contracts'
-import { upgradeWebSocket } from '@hono/node-server'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { cors } from 'hono/cors'
 import { secureHeaders } from 'hono/secure-headers'
+import { streamSSE } from 'hono/streaming'
 import { z, type ZodType } from 'zod'
 import { AdminRepository } from './admin-repository.js'
 import {
@@ -71,11 +71,24 @@ import { BrandProfileRepository } from './brand-profile/brand-profile-repository
 import { assertCampaignVoiceAllowed } from './brand-profile/campaign-voice-gate.js'
 import { ContentStudioRepository } from './content-studio/content-studio-repository.js'
 import { registerContentStudioRoutes } from './content-studio/register-routes.js'
+import { registerMarketingSkillsRoutes } from './marketing-skills/register-routes.js'
+import { MarketingSkillsRepository } from './marketing-skills/repository.js'
+import {
+  createMarketingSkillRunner,
+  type MarketingSkillRunner,
+} from './marketing-skills/runner.js'
 import type { AdsLibraryClient } from './meta/ads-library-client.js'
 import { registerAdsLibraryRoutes } from './meta/register-ads-library-routes.js'
 import { IgAuditRepository } from './ig-audit/ig-audit-repository.js'
 import { registerIgAuditRoutes } from './ig-audit/register-routes.js'
 import type { GraphIgProfileClient } from './ig-audit/graph-ig-profile-client.js'
+import { enrichBrandFromMeta } from './meta/enrich-brand-from-meta.js'
+import {
+  createGraphPageClient,
+  type GraphPageClient,
+} from './meta/graph-page-client.js'
+import { loadOwnedMetaPresence } from './meta/owned-meta-presence.js'
+import type OpenAI from 'openai'
 import { registerCampaignLifecycleRoutes } from './campaign-lifecycle-routes.js'
 import {
   CreativeServiceError,
@@ -139,10 +152,6 @@ import { META_CONNECT_DEFAULT_SCOPES, assertReadOnlyScopes } from './meta/scopes
 type Variables = {
   requestId: string
   authSession?: AuthenticatedSession
-  researchWs?: {
-    brand: BrandRecord
-    requestId: string
-  }
 }
 
 type AppContext = Context<{ Variables: Variables }>
@@ -164,6 +173,8 @@ export type CreateAppOptions = {
   competitorAdsRepository?: CompetitorAdsRepository
   businessDiscoveryRepository?: BusinessDiscoveryRepository
   contentStudioRepository?: ContentStudioRepository
+  marketingSkillsRepository?: MarketingSkillsRepository
+  marketingSkillRunner?: MarketingSkillRunner
   /** Injectable Ad Library client — FakeAdsLibraryClient in tests; never scrape. */
   adsLibraryClient?: AdsLibraryClient
   igAuditRepository?: IgAuditRepository
@@ -175,6 +186,12 @@ export type CreateAppOptions = {
   businessDiscoveryClient?: BusinessDiscoveryClient
   /** Injectable owned IG profile client for Graph-seeded audits. */
   igProfileClient?: GraphIgProfileClient
+  /** Injectable Facebook Page client for brand enrichment. */
+  pageClient?: GraphPageClient
+  /** Optional OpenAI for Meta enrichment (voice + IG audit). */
+  openAIClient?: OpenAI
+  openAIMetaEnrichModel?: string
+  openAIMarketingSkillsModel?: string
   metaOAuthSessionStore?: MetaOAuthSessionStore
   allowedOrigins?: string[] | '*'
   production?: boolean
@@ -544,6 +561,7 @@ function serializePost(
     status: creative || creativeVariants.length > 0 ? 'ready' : 'draft',
     creativeAssetId: creative?.id,
     creativeUrl,
+    contentPieceId: post.contentPieceId ?? undefined,
     creativeVariants,
     suggestedPlacements: suggestedPlacementsForChannel(post.channel),
   }
@@ -619,6 +637,7 @@ async function serializeCampaign(
     postsPerWeek: campaign.postsPerWeek,
     frequency: campaign.frequency,
     notes: campaign.notes,
+    strategyBrief: campaign.strategyBrief ?? undefined,
     status: campaign.status,
     lifecycle: campaign.lifecycle,
     engine: campaign.engine,
@@ -710,6 +729,8 @@ export function createApp(options: CreateAppOptions = {}) {
     ?? (options.database ? new BusinessDiscoveryRepository(options.database) : undefined)
   const contentStudioRepository = options.contentStudioRepository
     ?? (options.database ? new ContentStudioRepository(options.database) : undefined)
+  const marketingSkillsRepository = options.marketingSkillsRepository
+    ?? (options.database ? new MarketingSkillsRepository(options.database) : undefined)
   const adsLibraryClient = options.adsLibraryClient
   const igAuditRepository = options.igAuditRepository
     ?? (options.database ? new IgAuditRepository(options.database) : undefined)
@@ -717,12 +738,80 @@ export function createApp(options: CreateAppOptions = {}) {
   const igInsightsClient = options.igInsightsClient
   const businessDiscoveryClient = options.businessDiscoveryClient
   const igProfileClient = options.igProfileClient
+  const pageClient = options.pageClient ?? createGraphPageClient()
+  const openAIClient = options.openAIClient
+  const marketingSkillRunner = options.marketingSkillRunner
+    ?? createMarketingSkillRunner({
+      client: openAIClient,
+      model: options.openAIMarketingSkillsModel
+        ?? options.openAIMetaEnrichModel
+        ?? process.env.OPENAI_MARKETING_SKILLS_MODEL?.trim()
+        ?? process.env.OPENAI_BRAND_RESEARCH_MODEL?.trim()
+        ?? 'gpt-5.5',
+    })
+  const openAIMetaEnrichModel = options.openAIMetaEnrichModel
   const metaOAuthSessionStore = options.metaOAuthSessionStore ?? new MetaOAuthSessionStore()
+
+  const runMetaBrandEnrichment = async (userId: string, brandId: string) => {
+    if (!repository || !metaConnectRepository || !igProfileClient) {
+      throw new ApiRouteError(
+        503,
+        'META_ENRICH_NOT_CONFIGURED',
+        'Enriquecimento Meta não está configurado.',
+      )
+    }
+    try {
+      return await enrichBrandFromMeta(userId, brandId, {
+        repository,
+        metaConnectRepository,
+        igProfileClient,
+        pageClient,
+        brandProfileRepository,
+        igAuditRepository,
+        openAI: openAIClient,
+        openAIModel: openAIMetaEnrichModel,
+      })
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error
+        ? String((error as { code?: string }).code)
+        : ''
+      if (code === 'META_CONNECTION_NOT_READY') {
+        throw new ApiRouteError(403, code, error instanceof Error ? error.message : 'Meta não conectada.')
+      }
+      if (code === 'META_TOKEN_MISSING' || code === 'FORBIDDEN') {
+        throw new ApiRouteError(403, code, error instanceof Error ? error.message : 'Sem permissão Meta.')
+      }
+      if (code === 'META_ASSETS_EMPTY') {
+        throw new ApiRouteError(400, code, error instanceof Error ? error.message : 'Assets Meta vazios.')
+      }
+      throw new ApiRouteError(
+        502,
+        'META_ENRICH_FAILED',
+        error instanceof Error ? error.message : 'Falha ao enriquecer marca pela Meta.',
+      )
+    }
+  }
+
+  const loadOwnedMetaForResearch = async (userId: string, brandId: string) => {
+    if (!metaConnectRepository || !igProfileClient) return null
+    try {
+      return await loadOwnedMetaPresence(userId, brandId, {
+        metaConnectRepository,
+        igProfileClient,
+        pageClient,
+      })
+    } catch {
+      return null
+    }
+  }
   const creativeService = options.imageService && repository && assetStore
     ? createCampaignCreativeService({
         imageService: options.imageService,
         repository,
         assetStore,
+        getAestheticGuide: marketingSkillsRepository
+          ? (brandId) => marketingSkillsRepository.getAestheticGuide(brandId)
+          : undefined,
       })
     : undefined
   const authEnabled = Boolean(options.authService)
@@ -856,11 +945,7 @@ export function createApp(options: CreateAppOptions = {}) {
     credentials: authEnabled,
     maxAge: 600,
   })
-  // CORS mutates response headers after `next`; that fights the WebSocket upgrade.
-  app.use('/api/*', async (c, next) => {
-    if (c.req.header('upgrade')?.toLowerCase() === 'websocket') return next()
-    return corsMiddleware(c, next)
-  })
+  app.use('/api/*', corsMiddleware)
 
   app.use('/api/*', async (c, next) => {
     if (!options.authService) return next()
@@ -1170,20 +1255,13 @@ export function createApp(options: CreateAppOptions = {}) {
     return c.json({ research: current.research })
   })
 
-  app.get('/api/brands/:id/research/ws', async (c, next) => {
+  app.get('/api/brands/:id/research/stream', async (c) => {
     if (!repository) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
     if (!options.brandResearchService?.stream) {
       throw new ApiRouteError(
         503,
         'BRAND_RESEARCH_STREAM_NOT_CONFIGURED',
         'A pesquisa ao vivo não está configurada.',
-      )
-    }
-    if (c.req.header('upgrade')?.toLowerCase() !== 'websocket') {
-      throw new ApiRouteError(
-        426,
-        'WEBSOCKET_UPGRADE_REQUIRED',
-        'A pesquisa ao vivo exige uma conexão WebSocket.',
       )
     }
 
@@ -1200,98 +1278,98 @@ export function createApp(options: CreateAppOptions = {}) {
     }
 
     enforceGenerationRateLimit(c)
-    c.set('researchWs', { brand, requestId: requestIdFrom(c) })
-    await next()
-  }, upgradeWebSocket((c) => {
-    const session = c.get('authSession')
-    const researchWs = c.get('researchWs')
-    if (!session || !researchWs || !repository || !options.brandResearchService?.stream) {
-      return {
-        onOpen(_event, ws) {
-          ws.close(1011, 'research_unavailable')
-        },
-      }
-    }
+    const requestId = requestIdFrom(c)
+    c.header('X-Accel-Buffering', 'no')
+    c.header('Cache-Control', 'no-cache, no-transform')
 
-    const { brand, requestId } = researchWs
-    const userId = session.user.id
-    const runId = crypto.randomUUID()
-    let sequence = 0
-    let writeQueue = Promise.resolve()
-    let providerResponseId: string | undefined
-    // Do not abort the provider when the WebSocket client drops (Cloudflare/tunnel/
-    // refresh). OpenAI streams are not resumable; finishing server-side and
-    // persisting lets the UI recover via poll instead of losing the run.
-    let clientDisconnected = false
-    let socketOpen = true
-    let lockHeld = false
+    return streamSSE(c, async (stream) => {
+      const runId = crypto.randomUUID()
+      let sequence = 0
+      let writeQueue = Promise.resolve()
+      let providerResponseId: string | undefined
+      // Do not abort the provider when the SSE client drops (Cloudflare/tunnel/
+      // refresh). OpenAI streams are not resumable; finishing server-side and
+      // persisting lets the UI recover via poll instead of losing the run.
+      let clientDisconnected = false
+      let lockHeld = false
+      let heartbeat: ReturnType<typeof setInterval> | undefined
 
-    let wsRef: { send: (data: string) => void; close: (code?: number, reason?: string) => void } | undefined
-    let heartbeat: ReturnType<typeof setInterval> | undefined
-
-    const sendEvent = (payload: { type: string; data: unknown }) => {
-      const event = brandResearchStreamEventSchema.parse({
-        runId,
-        sequence: sequence++,
-        occurredAt: new Date().toISOString(),
-        ...payload,
-      }) as BrandResearchStreamEvent
-      writeQueue = writeQueue.then(() => {
-        if (!socketOpen || clientDisconnected) return
-        try {
-          wsRef?.send(JSON.stringify(event))
-        } catch {
-          clientDisconnected = true
-        }
+      stream.onAbort(() => {
+        clientDisconnected = true
       })
-      return writeQueue
-    }
 
-    const runResearch = async () => {
-      if (brand.research.status === 'running' || researchLocks.has(brand.id)) {
-        await sendEvent({
-          type: 'research.failed',
-          data: {
-            message: 'Já existe uma pesquisa em andamento para esta marca.',
-            code: 'BRAND_RESEARCH_IN_PROGRESS',
-            retryable: true,
-          },
-        }).catch(() => undefined)
-        if (socketOpen) wsRef?.close(1000, 'research_in_progress')
-        return
+      const sendEvent = (payload: { type: string; data: unknown }) => {
+        const event = brandResearchStreamEventSchema.parse({
+          runId,
+          sequence: sequence++,
+          occurredAt: new Date().toISOString(),
+          ...payload,
+        }) as BrandResearchStreamEvent
+        writeQueue = writeQueue.then(async () => {
+          if (clientDisconnected || stream.aborted || stream.closed) return
+          try {
+            await stream.writeSSE({
+              id: String(event.sequence),
+              event: event.type,
+              data: JSON.stringify(event),
+            })
+          } catch {
+            clientDisconnected = true
+          }
+        })
+        return writeQueue
       }
 
-      researchLocks.add(brand.id)
-      lockHeld = true
-      const startedAt = new Date().toISOString()
-      const started = await repository.startBrandResearch(userId, brand.id, startedAt)
-      if (!started) {
-        researchLocks.delete(brand.id)
-        lockHeld = false
-        await sendEvent({
-          type: 'research.failed',
-          data: {
-            message: 'Já existe uma pesquisa em andamento para esta marca.',
-            code: 'BRAND_RESEARCH_IN_PROGRESS',
-            retryable: true,
-          },
-        }).catch(() => undefined)
-        if (socketOpen) wsRef?.close(1000, 'research_in_progress')
-        return
-      }
+      heartbeat = setInterval(() => {
+        void sendEvent({ type: 'heartbeat', data: {} }).catch(() => undefined)
+      }, 15_000)
 
       try {
+        if (brand.research.status === 'running' || researchLocks.has(brand.id)) {
+          await sendEvent({
+            type: 'research.failed',
+            data: {
+              message: 'Já existe uma pesquisa em andamento para esta marca.',
+              code: 'BRAND_RESEARCH_IN_PROGRESS',
+              retryable: true,
+            },
+          }).catch(() => undefined)
+          return
+        }
+
+        researchLocks.add(brand.id)
+        lockHeld = true
+        const startedAt = new Date().toISOString()
+        const started = await repository.startBrandResearch(userId, brand.id, startedAt)
+        if (!started) {
+          researchLocks.delete(brand.id)
+          lockHeld = false
+          await sendEvent({
+            type: 'research.failed',
+            data: {
+              message: 'Já existe uma pesquisa em andamento para esta marca.',
+              code: 'BRAND_RESEARCH_IN_PROGRESS',
+              retryable: true,
+            },
+          }).catch(() => undefined)
+          return
+        }
+
         await sendEvent({
           type: 'research.started',
           data: { startedAt, schemaVersion: 3 },
         })
+        // Prefer latest brand fields (Meta enrich may have filled bio/site after connect).
+        const freshBrand = await repository.getBrand(userId, brand.id) ?? brand
+        const ownedMeta = await loadOwnedMetaForResearch(userId, brand.id)
         const result = await options.brandResearchService!.stream!(
           {
             userId,
+            ownedMeta,
             brand: {
-              ...brand,
+              ...freshBrand,
               research: {
-                ...brand.research,
+                ...freshBrand.research,
                 status: 'running',
                 startedAt,
                 reviewStatus: 'pending',
@@ -1331,7 +1409,7 @@ export function createApp(options: CreateAppOptions = {}) {
         const descriptor = describeError(error)
         const message = 'Não foi possível concluir a pesquisa agora. Tente novamente em instantes.'
         const errorMessage = error instanceof Error ? error.message : String(error)
-        console.error('brand-research websocket failed', {
+        console.error('brand-research sse failed', {
           requestId,
           brandId: brand.id,
           providerRequestId: descriptor.providerRequestId,
@@ -1359,34 +1437,12 @@ export function createApp(options: CreateAppOptions = {}) {
         if (heartbeat) clearInterval(heartbeat)
         await writeQueue.catch(() => undefined)
         if (lockHeld) researchLocks.delete(brand.id)
-        if (socketOpen) {
-          try {
-            wsRef?.close(1000, 'research_complete')
-          } catch {
-            // ignore close races
-          }
+        if (!stream.closed && !stream.aborted) {
+          await stream.close().catch(() => undefined)
         }
       }
-    }
-
-    return {
-      onOpen(_event, ws) {
-        wsRef = ws
-        heartbeat = setInterval(() => {
-          void sendEvent({ type: 'heartbeat', data: {} }).catch(() => undefined)
-        }, 15_000)
-        void runResearch()
-      },
-      onClose() {
-        clientDisconnected = true
-        socketOpen = false
-      },
-      onError() {
-        clientDisconnected = true
-        socketOpen = false
-      },
-    }
-  }))
+    })
+  })
 
   app.post('/api/brands/:id/research', async (c) => {
     if (!repository) throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
@@ -1424,9 +1480,15 @@ export function createApp(options: CreateAppOptions = {}) {
 
       let result: BrandResearchRunResult
       try {
+        const freshBrand = await repository.getBrand(userId, brand.id) ?? brand
+        const ownedMeta = await loadOwnedMetaForResearch(userId, brand.id)
         result = await options.brandResearchService.start({
           userId,
-          brand: { ...brand, research: { ...brand.research, status: 'running', startedAt } },
+          ownedMeta,
+          brand: {
+            ...freshBrand,
+            research: { ...freshBrand.research, status: 'running', startedAt },
+          },
         })
       } catch (error) {
         await repository.failBrandResearch(
@@ -1714,7 +1776,58 @@ export function createApp(options: CreateAppOptions = {}) {
     }
 
     await metaConnectRepository.saveConnection(connected)
-    return c.json({ connection: serializeMetaConnection(connected) })
+
+    let enrichment: {
+      applied: string[]
+      llmUsed: boolean
+      auditId?: string
+      profileId?: string
+    } | null = null
+    if (igProfileClient && repository) {
+      try {
+        const result = await runMetaBrandEnrichment(userId, brand.id)
+        enrichment = {
+          applied: result.applied,
+          llmUsed: result.llmUsed,
+          auditId: result.audit?.id,
+          profileId: result.profile?.id,
+        }
+      } catch {
+        // OAuth succeeded — enrichment can be retried from Conexões.
+      }
+    }
+
+    return c.json({
+      connection: serializeMetaConnection(connected),
+      enrichment,
+    })
+  })
+
+  app.post('/api/brands/:id/meta/enrich', async (c) => {
+    if (!repository || !metaConnectRepository || !igProfileClient) {
+      throw new ApiRouteError(503, 'META_ENRICH_NOT_CONFIGURED', 'Enriquecimento Meta não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const brand = await repository.getBrand(userId, c.req.param('id'))
+    if (!brand) throw new ApiRouteError(404, 'BRAND_NOT_FOUND', 'Marca não encontrada.')
+
+    const result = await runMetaBrandEnrichment(userId, brand.id)
+    return c.json({
+      brand: serializeBrand(result.brand),
+      profile: result.profile,
+      audit: result.audit,
+      applied: result.applied,
+      llmUsed: result.llmUsed,
+      presence: {
+        igUsername: result.ig?.username ?? null,
+        followersCount: result.ig?.followersCount ?? null,
+        mediaCount: result.ig?.mediaCount ?? null,
+        pageName: result.page?.name ?? null,
+        pageFans: result.page?.fanCount ?? null,
+        biography: result.ig?.biography ?? result.page?.about ?? null,
+        website: result.ig?.website ?? result.page?.website ?? null,
+      },
+    })
   })
 
   app.get('/api/brands/:id/meta/connection', async (c) => {
@@ -2134,6 +2247,20 @@ export function createApp(options: CreateAppOptions = {}) {
     })
   }
 
+  if (repository && marketingSkillsRepository) {
+    registerMarketingSkillsRoutes(app, {
+      repository,
+      skills: marketingSkillsRepository,
+      runner: marketingSkillRunner,
+      brandProfiles: brandProfileRepository,
+      contentStudio: contentStudioRepository,
+      igAudits: igAuditRepository,
+      metaConnect: metaConnectRepository,
+      metaInsights: metaInsightsRepository,
+      getUserId: (c) => currentSession(c).user.id,
+    })
+  }
+
   if (repository && competitorAdsRepository) {
     registerAdsLibraryRoutes(app, {
       adsLibraryClient,
@@ -2175,6 +2302,7 @@ export function createApp(options: CreateAppOptions = {}) {
     registerCampaignLifecycleRoutes(app, {
       repository,
       brandProfiles: brandProfileRepository,
+      skills: marketingSkillsRepository,
       getUserId: (c) => currentSession(c).user.id,
     })
   }
@@ -2465,8 +2593,81 @@ export function createApp(options: CreateAppOptions = {}) {
       postsPerWeek,
       frequency,
       notes: input.notes ?? '',
+      strategyBrief: input.strategyBrief ?? null,
     }, resources)
     return c.json({ campaign: await serializeCampaign(bundle, assetStore, brand) }, 201)
+  })
+
+  app.post('/api/campaigns/:id/posts/from-piece', async (c) => {
+    if (!repository || !assetStore || !contentStudioRepository) {
+      throw new ApiRouteError(503, 'DATABASE_NOT_CONFIGURED', 'O banco não está configurado.')
+    }
+    const userId = currentSession(c).user.id
+    const campaignId = c.req.param('id')
+    const input = await parseJson(c, z.object({
+      pieceId: z.string().trim().min(1).max(128),
+      channel: z.string().trim().min(1).max(40).optional(),
+      publishAt: z.string().datetime({ offset: true }).optional(),
+    }).strict())
+    const bundle = await repository.getCampaign(userId, campaignId)
+    if (!bundle) throw new ApiRouteError(404, 'CAMPAIGN_NOT_FOUND', 'Campanha não encontrada.')
+    const pieces = await contentStudioRepository.listContentPieces(bundle.campaign.brandId)
+    const piece = pieces.find((item) => item.id === input.pieceId)
+    if (!piece) throw new ApiRouteError(404, 'CONTENT_PIECE_NOT_FOUND', 'Peça não encontrada nesta marca.')
+
+    const channel = input.channel
+      || bundle.campaign.channels[0]
+      || 'instagram'
+    const publishAt = input.publishAt
+      || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+    const formatMap: Record<string, string> = {
+      feed_static: 'Feed estático',
+      carousel: 'Carrossel',
+      reel: 'Reel',
+      tiktok: 'TikTok',
+      stories: 'Stories',
+    }
+    const post = await repository.appendCampaignPost(userId, campaignId, {
+      publishAt,
+      channel,
+      format: formatMap[piece.format] ?? piece.format,
+      pillar: piece.mixPillar ?? piece.function,
+      title: piece.title,
+      objective: bundle.campaign.objective,
+      hook: piece.title,
+      caption: piece.body,
+      cta: piece.cta || bundle.campaign.offer || 'Saiba mais',
+      hashtags: [],
+      creativeBrief: piece.visualDirection
+        || `Criativo a partir da peça “${piece.title}” do Content Studio.`,
+      assetIds: [],
+      altText: `Publicação a partir da peça ${piece.title}`,
+      utm: {
+        source: channel,
+        medium: 'social',
+        campaign: bundle.campaign.title.slice(0, 160),
+        content: `piece-${piece.id.slice(0, 40)}`,
+      },
+      contentPieceId: piece.id,
+    })
+    if (!post) throw new ApiRouteError(500, 'POST_CREATE_FAILED', 'Não foi possível criar o post.')
+
+    const linked = {
+      ...piece,
+      campaignPostId: post.id,
+      campaignId,
+    }
+    await contentStudioRepository.saveContentPiece(linked)
+
+    const brand = await repository.getBrand(userId, bundle.campaign.brandId)
+    const updated = await repository.getCampaign(userId, campaignId)
+    return c.json({
+      post: serializePost(post, undefined, new Map()),
+      campaign: updated
+        ? await serializeCampaign(updated, assetStore, brand)
+        : undefined,
+      piece: linked,
+    }, 201)
   })
 
   app.get('/api/campaigns/:id', async (c) => {

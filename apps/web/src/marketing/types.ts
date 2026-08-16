@@ -161,6 +161,7 @@ export type CampaignResource = {
 }
 
 export type CampaignPost = {
+  contentPieceId?: string
   id: string
   assetIds?: string[]
   title?: string
@@ -215,6 +216,16 @@ export type Campaign = {
   endDate?: string
   frequency?: string
   notes?: string
+  /** Structured social brief that seeds plan generation. */
+  strategyBrief?: {
+    bigIdea: string
+    audienceInsight: string
+    messagingFramework: string[]
+    channelPlan: Array<{ channel: string; role: string; formats: string[] }>
+    kpis: string[]
+    contentPillars: string[]
+    watchouts: string[]
+  }
   status?: string
   /** Forma performance lifecycle — orthogonal to planning `status`. */
   lifecycle?: FormaCampaignLifecycle

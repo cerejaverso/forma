@@ -13,6 +13,9 @@ export type CreativeCoachBrandInput = {
   voice?: string
   preferredTerms?: string[]
   forbiddenTerms?: string[]
+  /** From Brand Aesthetic Guide / craft_image_brief — soft photography constraints. */
+  visualStyle?: string
+  imageNegatives?: string[]
 }
 
 export type CreativeCoachDirection = {
@@ -68,7 +71,17 @@ function directivesFromCoach(
     directives.push(`Preserve o tom de voz da marca: ${voice}.`)
   }
 
-  return [...new Set(directives)].slice(0, 8)
+  const visualStyle = brand.visualStyle?.trim()
+  if (visualStyle) {
+    directives.push(`Estilo visual / fotografia: ${visualStyle}.`)
+  }
+
+  const negatives = (brand.imageNegatives ?? []).map((item) => item.trim()).filter(Boolean)
+  if (negatives.length) {
+    directives.push(`Evite no criativo: ${negatives.slice(0, 8).join('; ')}.`)
+  }
+
+  return [...new Set(directives)].slice(0, 10)
 }
 
 /**

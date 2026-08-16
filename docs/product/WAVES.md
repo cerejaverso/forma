@@ -49,6 +49,10 @@ Decisões travadas (2026-07-22):
 
 Ver `META-CONNECT.md`.
 
+## Marketing skills (pós Wave 4)
+
+Skills LLM tipadas + superfícies de conteúdo (calendário editorial, mix 1/3, grid/aesthetic, hooks, reels, test board). Ver `MARKETING-SKILLS.md`.
+
 Resumo:
 
 | Fonte | Uso |

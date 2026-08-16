@@ -114,3 +114,23 @@ Benchmark leve de @ públicos (seguidores/mídia). Nunca ads spend/ROAS.
 ### Índices
 
 - `business_discovery_snapshots(brand_id, fetched_at DESC)`
+
+## Version 14 — Marketing skills surfaces
+
+| Tabela | Papel |
+| --- | --- |
+| `editorial_slots` | Calendário editorial da marca (mix pillar + formato) |
+| `brand_aesthetic_guides` | Aesthetic Guide versionado |
+| `hook_library_items` | Biblioteca de hooks/ângulos |
+| `reel_scripts` | Roteiros Reel/TikTok |
+| `creative_test_cells` | Board de testes criativos |
+| `next_content_ideas` | Fila “próximo conteúdo” a partir de insights |
+
+### Índices
+
+- `editorial_slots(brand_id, date)`
+- `brand_aesthetic_guides(brand_id, version DESC)`
+- `hook_library_items(brand_id, status)`
+- `reel_scripts(brand_id, updated_at DESC)`
+- `creative_test_cells(brand_id, updated_at DESC)`
+- `next_content_ideas(brand_id, status)`

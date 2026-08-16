@@ -1,0 +1,85 @@
+/**
+ * Form / operate spacing contract.
+ * Same rhythm as `.mk-wizard-fields` — every vertical stack of fields must use this.
+ *
+ * Use:
+ * - `.mk-wizard-fields` / `.mk-stack` — vertical field groups & panel bodies (22px)
+ * - `.mk-form-grid` — multi-column field rows (17px, already in marketing.css)
+ * - `.mk-stack--list` — result/row lists
+ * - `.mk-stack--inline` — chip / step rows (not forms)
+ */
+.mk-stack,
+.mk-wizard-fields {
+  display: grid;
+  min-width: 0;
+  gap: 22px;
+}
+
+.mk-auth__form {
+  gap: 22px;
+}
+
+/* Row lists (ads, personas, versions) — slightly tighter than field groups */
+.mk-stack--list {
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Horizontal chip / step rows — not a form stack */
+.mk-stack--inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Per-network public profiles (seed + settings) */
+.mk-social-profiles {
+  display: grid;
+  gap: 18px;
+}
+
+.mk-social-profiles__hint {
+  margin: 0;
+}
+
+.mk-social-profiles__grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 720px) {
+  .mk-social-profiles__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mk-input-with-icon--textarea {
+  align-items: flex-start;
+}
+
+.mk-input-with-icon--textarea > svg {
+  margin-top: 12px;
+}
+
+.mk-persona-list > li {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--mk-line, rgba(0, 0, 0, 0.08));
+}
+
+.mk-persona-list > li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.mk-persona-list p {
+  margin: 0;
+}

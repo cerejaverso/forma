@@ -1,6 +1,8 @@
 import type {
   BastidorItem,
   BastidorStatus,
+  BrandAestheticGuide,
+  BrandAestheticGuideUpsert,
   BrandProfile,
   BrandProfileDraft,
   BrandProfileEvidenceSample,
@@ -8,11 +10,22 @@ import type {
   CampaignCreateRequest,
   ContentFormat,
   ContentFunction,
+  ContentMixSnapshot,
   ContentPiece,
+  CreativeTestCell,
+  CreativeTestCellUpsert,
+  EditorialSlot,
+  EditorialSlotUpsert,
   FormaCampaignLifecycle,
+  GridPreview,
+  HookLibraryItem,
+  HookLibraryUpsert,
   IgAudit,
   IgAuditDraft,
   IgAuditStatus,
+  MarketingSkillId,
+  MarketingSkillMeta,
+  MarketingSkillRunResponse,
   MetaConnectedAssets,
   MetaConnectScope,
   MetaConnection,
@@ -20,8 +33,10 @@ import type {
   MetaInsightSyncResult,
   CompetitorAdSnapshot,
   BusinessDiscoverySnapshot,
+  NextContentIdea,
   PersonaClaim,
   PersonaMap,
+  ReelScriptRecord,
   StoryScreen,
 } from '@forma/contracts'
 import type {
@@ -33,6 +48,7 @@ import type {
   BrandResearchSnapshot,
   BrandResearchStreamEvent,
   Campaign,
+  CampaignPost,
   GenerationAspectRatio,
   User,
   UserRole,
@@ -183,6 +199,89 @@ function asUser(user: User): User {
   }
 }
 
+async function researchBrandStream(
+  id: string,
+  onEvent: (event: BrandResearchStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<BrandResearchSnapshot> {
+  let response: Response
+  try {
+    response = await fetch(`/api/brands/${id}/research/stream`, {
+      method: 'GET',
+      credentials: 'include',
+      headers: { Accept: 'text/event-stream' },
+      signal,
+    })
+  } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+      throw new StreamDisconnectedError()
+    }
+    throw error
+  }
+
+  if (!response.ok) throw await errorForResponse(response)
+  if (!response.body) {
+    throw new ApiError('A conexão de pesquisa não retornou um stream.', 502)
+  }
+
+  const state: {
+    completed: BrandResearchSnapshot | null
+    streamError: string | null
+  } = { completed: null, streamError: null }
+
+  try {
+    await readSseJsonStream(response.body, (event) => {
+      onEvent(event)
+      if (event.type === 'report.completed') state.completed = event.data.research
+      if (event.type === 'research.failed') state.streamError = event.data.message
+    })
+  } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+      throw new StreamDisconnectedError()
+    }
+    throw error
+  }
+
+  if (state.completed) return state.completed
+  if (state.streamError) throw new ApiError(state.streamError, 502)
+  // Client/tunnel drop without a terminal event: server may still finalize.
+  throw new StreamDisconnectedError()
+}
+
+async function readSseJsonStream(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (event: BrandResearchStreamEvent) => void,
+) {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+
+    let separator = buffer.indexOf('\n\n')
+    while (separator >= 0) {
+      const frame = buffer.slice(0, separator)
+      buffer = buffer.slice(separator + 2)
+      const data = frame
+        .split('\n')
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).replace(/^ /, ''))
+        .join('\n')
+      if (data) {
+        try {
+          onEvent(JSON.parse(data) as BrandResearchStreamEvent)
+        } catch {
+          // ignore malformed frames
+        }
+      }
+      separator = buffer.indexOf('\n\n')
+    }
+  }
+}
+
 export const marketingApi = {
   async me(): Promise<User | null> {
     const result = await request<User | { user?: User }>('/api/auth/me')
@@ -242,83 +341,7 @@ export const marketingApi = {
     return value.research
   },
 
-  async researchBrandStream(
-    id: string,
-    onEvent: (event: BrandResearchStreamEvent) => void,
-    signal?: AbortSignal,
-  ) {
-    const url = new URL(`/api/brands/${id}/research/ws`, window.location.origin)
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-
-    return new Promise<BrandResearchSnapshot>((resolve, reject) => {
-      let settled = false
-      let completed: BrandResearchSnapshot | null = null
-      let streamError: string | null = null
-      let opened = false
-      const ws = new WebSocket(url)
-
-      const settle = (fn: () => void) => {
-        if (settled) return
-        settled = true
-        signal?.removeEventListener('abort', onAbort)
-        fn()
-      }
-
-      const onAbort = () => {
-        try {
-          ws.close(1000, 'client_abort')
-        } catch {
-          // ignore
-        }
-        settle(() => reject(new StreamDisconnectedError()))
-      }
-
-      if (signal) {
-        if (signal.aborted) {
-          onAbort()
-          return
-        }
-        signal.addEventListener('abort', onAbort, { once: true })
-      }
-
-      ws.addEventListener('open', () => {
-        opened = true
-      })
-
-      ws.addEventListener('message', (message) => {
-        if (typeof message.data !== 'string') return
-        let event: BrandResearchStreamEvent
-        try {
-          event = JSON.parse(message.data) as BrandResearchStreamEvent
-        } catch {
-          return
-        }
-        onEvent(event)
-        if (event.type === 'report.completed') completed = event.data.research
-        if (event.type === 'research.failed') streamError = event.data.message
-      })
-
-      ws.addEventListener('error', () => {
-        if (opened) return
-        settle(() => reject(new ApiError('A conexão de pesquisa não pôde ser aberta.', 502)))
-      })
-
-      ws.addEventListener('close', () => {
-        const ready = completed
-        const failed = streamError
-        if (ready) {
-          settle(() => resolve(ready))
-          return
-        }
-        if (failed) {
-          settle(() => reject(new ApiError(failed, 502)))
-          return
-        }
-        // Client/tunnel drop without a terminal event: server may still finalize.
-        settle(() => reject(new StreamDisconnectedError()))
-      })
-    })
-  },
+  researchBrandStream,
 
   async updateBrandResearch(id: string, expectedRevision: number, report: BrandResearchReport) {
     const value = await request<{ research: BrandResearchSnapshot }>(`/api/brands/${id}/research`, {
@@ -406,6 +429,42 @@ export const marketingApi = {
     })
     if ('campaign' in value && value.campaign) return value.campaign
     return unwrap<Campaign>(value)
+  },
+
+  async createPostFromPiece(campaignId: string, pieceId: string, options?: {
+    channel?: string
+    publishAt?: string
+  }) {
+    return request<{
+      post: CampaignPost
+      campaign?: Campaign
+      piece: ContentPiece
+    }>(`/api/campaigns/${campaignId}/posts/from-piece`, {
+      method: 'POST',
+      body: JSON.stringify({ pieceId, ...options }),
+    })
+  },
+
+  async measuredNextContent(campaignId: string, input: {
+    source?: 'manual' | 'meta_insights'
+    metrics?: {
+      impressions?: number
+      reach?: number
+      clicks?: number
+      ctr?: number
+      conversions?: number
+    }
+    observations?: string[]
+    patternsObserved?: string[]
+  } = {}) {
+    return request<{
+      campaignId: string
+      brandId: string
+      ideas: NextContentIdea[]
+    }>(`/api/campaigns/${campaignId}/lifecycle/measured-next-content`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
   },
 
   async generatePostCreative(campaignId: string, postId: string, input: {
@@ -556,11 +615,40 @@ export const marketingApi = {
     assets?: MetaConnectedAssets
     scopes?: MetaConnectScope[]
   }) {
-    const value = await request<{ connection: MetaConnection }>(`/api/brands/${brandId}/meta/oauth/complete`, {
+    const value = await request<{
+      connection: MetaConnection
+      enrichment?: {
+        applied: string[]
+        llmUsed: boolean
+        auditId?: string
+        profileId?: string
+      } | null
+    }>(`/api/brands/${brandId}/meta/oauth/complete`, {
       method: 'POST',
       body: JSON.stringify(input),
     })
-    return value.connection
+    return value
+  },
+
+  async enrichBrandFromMeta(brandId: string) {
+    return request<{
+      brand: Brand
+      profile: unknown
+      audit: IgAudit | null
+      applied: string[]
+      llmUsed: boolean
+      presence: {
+        igUsername: string | null
+        followersCount: number | null
+        mediaCount: number | null
+        pageName: string | null
+        pageFans: number | null
+        biography: string | null
+        website: string | null
+      }
+    }>(`/api/brands/${brandId}/meta/enrich`, {
+      method: 'POST',
+    })
   },
 
   async disconnectMeta(brandId: string) {
@@ -831,6 +919,262 @@ export const marketingApi = {
         body: JSON.stringify(input),
       },
     )
+  },
+
+  // --- Marketing skills + content surfaces ---------------------------------
+
+  async listMarketingSkills(brandId: string) {
+    const value = await request<{
+      skills: Array<MarketingSkillMeta & { missingRequires: string[] }>
+    }>(`/api/brands/${brandId}/marketing-skills`)
+    return value.skills
+  },
+
+  async runMarketingSkill(
+    brandId: string,
+    skillId: MarketingSkillId,
+    input: Record<string, unknown> = {},
+    options?: { voiceIntent?: 'draft' | 'final'; allowProvisionalVoice?: boolean },
+  ) {
+    return request<MarketingSkillRunResponse>(`/api/brands/${brandId}/marketing-skills/${skillId}/run`, {
+      method: 'POST',
+      body: JSON.stringify({
+        skillId,
+        input,
+        voiceIntent: options?.voiceIntent ?? 'draft',
+        allowProvisionalVoice: options?.allowProvisionalVoice,
+      }),
+    })
+  },
+
+  async applyIgContentPlan(brandId: string, plan: unknown, startDate?: string) {
+    return request<{ slots: EditorialSlot[] }>(
+      `/api/brands/${brandId}/marketing-skills/apply/ig-content-plan`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ plan, startDate }),
+      },
+    )
+  },
+
+  async applyCreativeTestMatrix(brandId: string, cells: unknown[], campaignId?: string) {
+    return request<{ cells: CreativeTestCell[] }>(
+      `/api/brands/${brandId}/marketing-skills/apply/creative-test-matrix`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ cells, campaignId }),
+      },
+    )
+  },
+
+  async applyInsightsNextContent(brandId: string, output: unknown) {
+    return request<{ ideas: NextContentIdea[] }>(
+      `/api/brands/${brandId}/marketing-skills/apply/insights-next-content`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ output }),
+      },
+    )
+  },
+
+  async applyReelScript(
+    brandId: string,
+    output: unknown,
+    options?: { exportToStudio?: boolean },
+  ) {
+    return request<{ script: ReelScriptRecord; pieceId?: string }>(
+      `/api/brands/${brandId}/marketing-skills/apply/reel-script`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          output,
+          exportToStudio: options?.exportToStudio,
+        }),
+      },
+    )
+  },
+
+  async applyCarouselNarrative(brandId: string, output: unknown) {
+    return request<{ piece: ContentPiece }>(
+      `/api/brands/${brandId}/marketing-skills/apply/carousel-narrative`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ output }),
+      },
+    )
+  },
+
+  async applyNextContentToCalendar(brandId: string, ideaIds?: string[], startDate?: string) {
+    return request<{ slots: EditorialSlot[] }>(
+      `/api/brands/${brandId}/marketing-skills/apply/next-content-to-calendar`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ ideaIds, startDate }),
+      },
+    )
+  },
+
+  async listEditorialSlots(brandId: string, from?: string, to?: string) {
+    const params = new URLSearchParams()
+    if (from) params.set('from', from)
+    if (to) params.set('to', to)
+    const qs = params.toString()
+    const value = await request<{ slots: EditorialSlot[] }>(
+      `/api/brands/${brandId}/editorial-calendar${qs ? `?${qs}` : ''}`,
+    )
+    return value.slots
+  },
+
+  async upsertEditorialSlot(brandId: string, input: EditorialSlotUpsert) {
+    const value = await request<{ slot: EditorialSlot }>(
+      `/api/brands/${brandId}/editorial-calendar/slots`,
+      { method: 'PUT', body: JSON.stringify(input) },
+    )
+    return value.slot
+  },
+
+  async deleteEditorialSlot(brandId: string, slotId: string) {
+    await request<{ ok: true }>(`/api/brands/${brandId}/editorial-calendar/slots/${slotId}`, {
+      method: 'DELETE',
+    })
+  },
+
+  async getContentMix(brandId: string, windowDays = 30) {
+    const value = await request<{ mix: ContentMixSnapshot }>(
+      `/api/brands/${brandId}/content-mix?windowDays=${windowDays}`,
+    )
+    return value.mix
+  },
+
+  async getAestheticGuide(brandId: string) {
+    const value = await request<{ guide: BrandAestheticGuide | null }>(
+      `/api/brands/${brandId}/aesthetic-guide`,
+    )
+    return value.guide
+  },
+
+  async upsertAestheticGuide(brandId: string, input: BrandAestheticGuideUpsert) {
+    const value = await request<{ guide: BrandAestheticGuide }>(
+      `/api/brands/${brandId}/aesthetic-guide`,
+      { method: 'PUT', body: JSON.stringify(input) },
+    )
+    return value.guide
+  },
+
+  async getGridPreview(brandId: string) {
+    const value = await request<{ grid: GridPreview }>(`/api/brands/${brandId}/grid-preview`)
+    return value.grid
+  },
+
+  async listHooks(brandId: string) {
+    const value = await request<{ hooks: HookLibraryItem[] }>(`/api/brands/${brandId}/hooks`)
+    return value.hooks
+  },
+
+  async upsertHook(brandId: string, input: HookLibraryUpsert) {
+    const value = await request<{ hook: HookLibraryItem }>(`/api/brands/${brandId}/hooks`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    })
+    return value.hook
+  },
+
+  async deleteHook(brandId: string, hookId: string) {
+    await request<{ ok: true }>(`/api/brands/${brandId}/hooks/${hookId}`, { method: 'DELETE' })
+  },
+
+  async listReelScripts(brandId: string) {
+    const value = await request<{ scripts: ReelScriptRecord[] }>(
+      `/api/brands/${brandId}/reel-scripts`,
+    )
+    return value.scripts
+  },
+
+  async listCreativeTests(brandId: string) {
+    const value = await request<{ cells: CreativeTestCell[] }>(
+      `/api/brands/${brandId}/creative-tests`,
+    )
+    return value.cells
+  },
+
+  async upsertCreativeTest(brandId: string, input: CreativeTestCellUpsert) {
+    const value = await request<{ cell: CreativeTestCell }>(
+      `/api/brands/${brandId}/creative-tests`,
+      { method: 'PUT', body: JSON.stringify(input) },
+    )
+    return value.cell
+  },
+
+  async patchCreativeTest(brandId: string, cellId: string, patch: {
+    status?: CreativeTestCell['status']
+    learning?: string
+    winnerCriteria?: string
+    isWinner?: boolean
+    postId?: string
+    creativeAssetId?: string
+    priority?: CreativeTestCell['priority']
+  }) {
+    const value = await request<{ cell: CreativeTestCell }>(
+      `/api/brands/${brandId}/creative-tests/${cellId}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    )
+    return value.cell
+  },
+
+  async listCarousels(brandId: string) {
+    const value = await request<{ carousels: import('@forma/contracts').CarouselNarrativeRecord[] }>(
+      `/api/brands/${brandId}/carousels`,
+    )
+    return value.carousels
+  },
+
+  async addCarouselLearning(brandId: string, carouselId: string, input: {
+    note: string
+    metricHint?: string
+    source?: 'manual' | 'measured' | 'creative_test'
+  }) {
+    const value = await request<{ narrative: import('@forma/contracts').CarouselNarrativeRecord }>(
+      `/api/brands/${brandId}/carousels/${carouselId}/learnings`,
+      { method: 'POST', body: JSON.stringify(input) },
+    )
+    return value.narrative
+  },
+
+  async promptCoach(brandId: string, input: {
+    briefing: string
+    goal?: string
+    constraints?: string[]
+  }) {
+    return request<{ coach: import('@forma/contracts').PromptCoachOutput }>(
+      `/api/brands/${brandId}/prompt-coach`,
+      { method: 'POST', body: JSON.stringify(input) },
+    )
+  },
+
+  async craftImageBrief(brandId: string, input: {
+    direction: string
+    format?: ContentFormat
+    aspectRatio?: string
+  }) {
+    return request<MarketingSkillRunResponse>(
+      `/api/brands/${brandId}/craft-image-brief`,
+      { method: 'POST', body: JSON.stringify(input) },
+    )
+  },
+
+  async listNextContent(brandId: string) {
+    const value = await request<{ ideas: NextContentIdea[] }>(
+      `/api/brands/${brandId}/next-content`,
+    )
+    return value.ideas
+  },
+
+  async patchNextContent(brandId: string, ideaId: string, status: NextContentIdea['status']) {
+    const value = await request<{ idea: NextContentIdea }>(
+      `/api/brands/${brandId}/next-content/${ideaId}`,
+      { method: 'PATCH', body: JSON.stringify({ status }) },
+    )
+    return value.idea
   },
 }
 

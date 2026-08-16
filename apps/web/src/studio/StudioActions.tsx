@@ -8,6 +8,8 @@ import type {
 import type { PromptCoachBrandHints } from './promptSoftWarnings'
 
 export type StudioActionsValue = {
+  /** Active brand for Prompt Coach / Image Prompt Engineer API calls. */
+  activeBrandId: string | null
   /** Brand voice/terms for soft Prompt Coach warnings (optional). */
   brandCoachHints: PromptCoachBrandHints | null
   updatePrompt: (nodeId: string, prompt: string) => void

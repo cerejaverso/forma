@@ -64,6 +64,7 @@ export type BrandResearchPanelProps = {
   onSave?: (report: BrandResearchReport) => void | Promise<void>
   onApprove?: (report: BrandResearchReport) => void | Promise<void>
   onContinue?: () => void
+  continueLabel?: string
   onContinueBrowsing?: () => void
   onDirtyChange?: (dirty: boolean) => void
 }
@@ -686,7 +687,7 @@ function replaceGenericSection(report: BrandResearchReport, key: GenericSectionK
   return { ...report, [key]: section }
 }
 
-function ReportWorkspace({ report, generatedAt, reviewStatus, reviewedAt, saving, approving, onResearch, onSave, onApprove, onContinue, onDirtyChange }: {
+function ReportWorkspace({ report, generatedAt, reviewStatus, reviewedAt, saving, approving, onResearch, onSave, onApprove, onContinue, continueLabel, onDirtyChange }: {
   report: BrandResearchReport
   generatedAt?: string | null
   reviewStatus?: BrandResearchSnapshot['reviewStatus']
@@ -697,6 +698,7 @@ function ReportWorkspace({ report, generatedAt, reviewStatus, reviewedAt, saving
   onSave?: (report: BrandResearchReport) => void | Promise<void>
   onApprove?: (report: BrandResearchReport) => void | Promise<void>
   onContinue?: () => void
+  continueLabel?: string
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const [draft, setDraft] = useState<BrandResearchReport>(report)
@@ -871,7 +873,7 @@ function ReportWorkspace({ report, generatedAt, reviewStatus, reviewedAt, saving
         <div>
           {approved && !dirty && onContinue ? (
             <button className="mkr-action mkr-action--primary" type="button" onClick={onContinue}>
-              <Sparkles aria-hidden="true" /><span>Planejar campanha</span>
+              <Sparkles aria-hidden="true" /><span>{continueLabel ?? 'Planejar campanha'}</span>
             </button>
           ) : (
             <>
@@ -890,7 +892,7 @@ function ReportWorkspace({ report, generatedAt, reviewStatus, reviewedAt, saving
   )
 }
 
-function ReadyResearch(props: Pick<BrandResearchPanelProps, 'report' | 'generatedAt' | 'reviewStatus' | 'reviewedAt' | 'saving' | 'approving' | 'onResearch' | 'onSave' | 'onApprove' | 'onContinue' | 'onDirtyChange'>) {
+function ReadyResearch(props: Pick<BrandResearchPanelProps, 'report' | 'generatedAt' | 'reviewStatus' | 'reviewedAt' | 'saving' | 'approving' | 'onResearch' | 'onSave' | 'onApprove' | 'onContinue' | 'continueLabel' | 'onDirtyChange'>) {
   if (!props.report) {
     return (
       <div className="mkr-state mkr-state--failed">
@@ -900,7 +902,7 @@ function ReadyResearch(props: Pick<BrandResearchPanelProps, 'report' | 'generate
     )
   }
 
-  return <ReportWorkspace key={props.generatedAt ?? 'legacy'} report={props.report} generatedAt={props.generatedAt} reviewStatus={props.reviewStatus} reviewedAt={props.reviewedAt} saving={props.saving ?? false} approving={props.approving ?? false} onResearch={props.onResearch} onSave={props.onSave} onApprove={props.onApprove} onContinue={props.onContinue} onDirtyChange={props.onDirtyChange} />
+  return <ReportWorkspace key={props.generatedAt ?? 'legacy'} report={props.report} generatedAt={props.generatedAt} reviewStatus={props.reviewStatus} reviewedAt={props.reviewedAt} saving={props.saving ?? false} approving={props.approving ?? false} onResearch={props.onResearch} onSave={props.onSave} onApprove={props.onApprove} onContinue={props.onContinue} continueLabel={props.continueLabel} onDirtyChange={props.onDirtyChange} />
 }
 
 export function BrandResearchPanel({
@@ -921,6 +923,7 @@ export function BrandResearchPanel({
   onSave,
   onApprove,
   onContinue,
+  continueLabel,
   onContinueBrowsing,
   onDirtyChange,
 }: BrandResearchPanelProps) {
@@ -930,7 +933,7 @@ export function BrandResearchPanel({
       {status === 'idle' ? <IdleResearch brandName={brandName} onResearch={onResearch} busy={busy} /> : null}
       {status === 'running' ? <RunningResearch live={live} startedAt={startedAt} onContinueBrowsing={onContinueBrowsing} /> : null}
       {status === 'failed' ? <FailedResearch error={error} onResearch={onResearch} busy={busy} /> : null}
-      {status === 'ready' ? <ReadyResearch report={report} generatedAt={generatedAt} reviewStatus={reviewStatus} reviewedAt={reviewedAt} saving={saving} approving={approving} onResearch={onResearch} onSave={onSave} onApprove={onApprove} onContinue={onContinue} onDirtyChange={onDirtyChange} /> : null}
+      {status === 'ready' ? <ReadyResearch report={report} generatedAt={generatedAt} reviewStatus={reviewStatus} reviewedAt={reviewedAt} saving={saving} approving={approving} onResearch={onResearch} onSave={onSave} onApprove={onApprove} onContinue={onContinue} continueLabel={continueLabel} onDirtyChange={onDirtyChange} /> : null}
     </section>
   )
 }

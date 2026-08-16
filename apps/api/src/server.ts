@@ -1,6 +1,5 @@
 import 'dotenv/config'
 import { serve } from '@hono/node-server'
-import { WebSocketServer } from 'ws'
 import { createApp } from './app.js'
 import { AuthService, resolveAuthSecret } from './auth.js'
 import { createOpenAIBrandResearchService } from './brand-research-service.js'
@@ -123,6 +122,15 @@ async function main() {
     businessDiscoveryClient: createGraphBusinessDiscoveryClient(),
     adsLibraryClient: createGraphAdsLibraryClient(),
     igProfileClient: createGraphIgProfileClient(),
+    openAIClient,
+    openAIMetaEnrichModel:
+      process.env.OPENAI_META_ENRICH_MODEL?.trim() ||
+      process.env.OPENAI_BRAND_RESEARCH_MODEL?.trim() ||
+      'gpt-5.5',
+    openAIMarketingSkillsModel:
+      process.env.OPENAI_MARKETING_SKILLS_MODEL?.trim() ||
+      process.env.OPENAI_BRAND_RESEARCH_MODEL?.trim() ||
+      'gpt-5.5',
     allowedOrigins: readAllowedOrigins(production),
     production,
     generationRateLimit: {
@@ -131,12 +139,10 @@ async function main() {
     },
   })
 
-  const wss = new WebSocketServer({ noServer: true })
   const server = serve({
     fetch: app.fetch,
     hostname,
     port,
-    websocket: { server: wss },
   }, (info) => {
     console.log(`Forma API listening on http://${info.address}:${info.port}`)
     if (!imageService) {
@@ -145,7 +151,6 @@ async function main() {
   })
 
   const shutdown = () => {
-    wss.close()
     server.close(() => {
       database.close()
       process.exit(0)

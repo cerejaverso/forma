@@ -93,6 +93,7 @@ function buildCampaignPayload(
   form: CampaignInput,
   selectedAssetList: Asset[],
   resourceNotes: Record<string, string>,
+  strategyBrief?: CampaignInput['strategyBrief'],
 ) {
   return {
     brandId: form.brandId,
@@ -105,6 +106,7 @@ function buildCampaignPayload(
     endDate: form.endDate ?? '',
     frequency: form.frequency?.trim() || undefined,
     notes: form.notes?.trim() || undefined,
+    strategyBrief: strategyBrief ?? form.strategyBrief,
     assetIds: form.assetIds?.length ? form.assetIds : undefined,
     resources: selectedAssetList.map((asset) => ({
       assetId: asset.id,
@@ -154,6 +156,8 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
   const [assets, setAssets] = useState<Asset[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [suggestingBrief, setSuggestingBrief] = useState(false)
+  const [strategyBrief, setStrategyBrief] = useState<CampaignInput['strategyBrief']>(restoredDraft?.form.strategyBrief)
   const [uploadingKind, setUploadingKind] = useState<AssetKind | null>(null)
   const [draggingKind, setDraggingKind] = useState<AssetKind | null>(null)
   const [resourceNotes, setResourceNotes] = useState<Record<string, string>>(restoredDraft?.resourceNotes ?? {})
@@ -179,6 +183,7 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
     frequency: restoredDraft?.form.frequency || '3 publicações por semana',
     notes: restoredDraft?.form.notes ?? '',
     assetIds: restoredDraft?.form.assetIds ?? [],
+    strategyBrief: restoredDraft?.form.strategyBrief,
   }))
 
   const clearFieldError = (key: string) => {
@@ -198,6 +203,43 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
   const set = <K extends keyof CampaignInput>(key: K, value: CampaignInput[K]) => {
     setForm((current) => ({ ...current, [key]: value }))
     clearFieldError(String(key))
+  }
+
+  async function suggestSocialBrief() {
+    if (!form.brandId || !form.objective?.trim()) {
+      setError('Escolha a marca e o objetivo antes de sugerir o brief.')
+      return
+    }
+    setSuggestingBrief(true)
+    clearFormFeedback()
+    try {
+      const result = await marketingApi.runMarketingSkill(form.brandId, 'social_campaign_brief', {
+        objective: form.objective.trim(),
+        theme: form.theme?.trim() || undefined,
+        channels: form.channels,
+        durationDays: 28,
+      })
+      const out = result.output as NonNullable<CampaignInput['strategyBrief']>
+      setStrategyBrief(out)
+      set('theme', out.bigIdea)
+      set('strategyBrief', out)
+      const notesBlock = [
+        form.notes?.trim(),
+        out.audienceInsight ? `Insight: ${out.audienceInsight}` : '',
+        out.messagingFramework.length ? `Mensagens:\n- ${out.messagingFramework.join('\n- ')}` : '',
+        out.contentPillars.length ? `Pilares: ${out.contentPillars.join(' · ')}` : '',
+        out.kpis.length ? `KPIs: ${out.kpis.join(' · ')}` : '',
+        out.watchouts.length ? `Cuidados: ${out.watchouts.join(' · ')}` : '',
+      ].filter(Boolean).join('\n\n')
+      set('notes', notesBlock)
+      notify('Brief social salvo na campanha — o plano usará essa semente.')
+    } catch (err) {
+      const message = toMessage(err)
+      setError(message)
+      notify(message, 'error')
+    } finally {
+      setSuggestingBrief(false)
+    }
   }
 
   useEffect(() => {
@@ -392,7 +434,7 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
       return
     }
 
-    const payload = buildCampaignPayload(form, selectedAssetList, resourceNotes)
+    const payload = buildCampaignPayload(form, selectedAssetList, resourceNotes, strategyBrief)
     const parsed = campaignCreateRequestSchema.safeParse(payload)
     if (!parsed.success) {
       applyValidationDetails(detailsFromZodIssues(parsed.error.issues))
@@ -443,7 +485,7 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
           aria-valuenow={step + 1}
           aria-valuetext={`Etapa ${step + 1} de ${steps.length}: ${steps[step].label}`}
         >
-          <span style={{ width: `${((step + 1) / steps.length) * 100}%` }} />
+          <span style={{ ['--mk-progress' as string]: String((step + 1) / steps.length) }} />
         </div>
         <ol>
           {steps.map((item, index) => {
@@ -476,7 +518,7 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
             <p>Defina a intenção e a narrativa. É este recorte que mantém estratégia, copy e imagens falando a mesma língua.</p>
           </div>
           <div className="mk-wizard-fields">
-            <div className="mk-form-grid mk-form-grid--2">
+            <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
               <Field label="Marca" required error={fieldErrors.brandId}>
                 <Select value={form.brandId} onChange={(event) => changeBrand(event.target.value)} required aria-invalid={Boolean(fieldErrors.brandId)}>
                   {brands.map((brand) => {
@@ -503,6 +545,17 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
             <Field label="Tema ou narrativa central" required error={fieldErrors.theme}>
               <Textarea rows={4} value={form.theme} onChange={(event) => set('theme', event.target.value)} placeholder="O que precisa ficar na cabeça das pessoas ao fim da campanha?" required aria-invalid={Boolean(fieldErrors.theme)} />
             </Field>
+            <div className="mk-page-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={suggestingBrief || saving || !form.brandId}
+                onClick={() => void suggestSocialBrief()}
+              >
+                <Sparkles aria-hidden="true" size={16} />
+                <span>{suggestingBrief ? 'Sugerindo brief…' : 'Sugerir brief social'}</span>
+              </Button>
+            </div>
             <Field label="Oferta desta campanha" error={fieldErrors.offer}>
               <Input value={form.offer} onChange={(event) => set('offer', event.target.value)} placeholder="Produto, condição, lançamento ou convite específico" aria-invalid={Boolean(fieldErrors.offer)} />
             </Field>
@@ -521,7 +574,7 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
             <Field label="Canais" required error={fieldErrors.channels}>
               <ChannelPicker value={form.channels ?? []} options={CHANNELS} onChange={(value) => set('channels', value)} />
             </Field>
-            <div className="mk-form-grid mk-form-grid--3">
+            <div className="mk-form-grid mk-form-grid--3 mk-brand-field-grid">
               <Field label="Começa em" required error={fieldErrors.startDate}>
                 <Input type="date" value={form.startDate} onChange={(event) => set('startDate', event.target.value)} required aria-invalid={Boolean(fieldErrors.startDate)} />
               </Field>

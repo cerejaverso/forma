@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type {
   BrandProfile,
   BrandProfileEvidenceKind,
@@ -9,6 +9,16 @@ import type { IdentityMarketingClient } from './identityApi'
 import { identityCopy } from './copy'
 import { fixtureBrandProfile } from './fixtures'
 import { marketingApi, toMessage } from '../api'
+import type { Brand, BrandResearchSnapshot } from '../types'
+import { Link } from '../routes'
+import { Button, Field, Input, Select, Textarea } from '../ui'
+import {
+  mergeProposalIntoProfile,
+  proposeProfileFromSources,
+  sourceLabel,
+  type ProfileFieldSource,
+  type ProfileProposal,
+} from './proposeProfileFromSources'
 
 type Props = {
   brandId: string
@@ -16,22 +26,7 @@ type Props = {
   initial?: BrandProfile | null
 }
 
-type EditorState = {
-  synthesis: string
-  offer: string
-  audience: string
-  stage: string
-  differentiators: string
-  beliefs: string
-  tensions: string
-  formality: string
-  rhythm: string
-  contextLevel: string
-  humor: string
-  preferredTerms: string
-  forbiddenTerms: string
-  repertoireNotes: string
-  exposureLimits: string
+type CalibrationState = {
   soundsLikeExample: string
   soundsLikeWhy: string
   doesNotExample: string
@@ -39,42 +34,20 @@ type EditorState = {
   evidenceKind: BrandProfileEvidenceKind
   evidenceText: string
   evidencePatterns: string
-  instructionsForAgents: string
+  evidenceKind2: BrandProfileEvidenceKind
+  evidenceText2: string
 }
 
-const EVIDENCE_KINDS: BrandProfileEvidenceKind[] = [
-  'caption',
-  'bio',
-  'support_message',
-  'transcript',
-  'other',
-]
-
-function linesToList(value: string): string[] {
-  return [...new Set(value.split(/\r?\n|,/).map((item) => item.trim()).filter(Boolean))]
+const EVIDENCE_KIND_LABELS: Record<BrandProfileEvidenceKind, string> = {
+  caption: 'Legenda',
+  bio: 'Bio',
+  support_message: 'Atendimento',
+  transcript: 'Transcrição',
+  other: 'Outro',
 }
 
-function listToLines(value: string[] | undefined): string {
-  return (value ?? []).join('\n')
-}
-
-function emptyEditor(): EditorState {
+function emptyCalibration(): CalibrationState {
   return {
-    synthesis: '',
-    offer: '',
-    audience: '',
-    stage: 'validação',
-    differentiators: '',
-    beliefs: '',
-    tensions: '',
-    formality: 'próxima',
-    rhythm: 'frases médias',
-    contextLevel: 'assume contexto geral do mercado',
-    humor: '',
-    preferredTerms: '',
-    forbiddenTerms: '',
-    repertoireNotes: '',
-    exposureLimits: '',
     soundsLikeExample: '',
     soundsLikeWhy: '',
     doesNotExample: '',
@@ -82,69 +55,26 @@ function emptyEditor(): EditorState {
     evidenceKind: 'caption',
     evidenceText: '',
     evidencePatterns: '',
-    instructionsForAgents: '',
+    evidenceKind2: 'bio',
+    evidenceText2: '',
   }
 }
 
-function editorFromProfile(profile: BrandProfile): EditorState {
+function calibrationFromProfile(profile: BrandProfile): CalibrationState {
   const sounds = profile.soundsLike[0]
   const doesNot = profile.doesNotSoundLike[0]
   const evidence = profile.evidenceSamples[0]
+  const evidence2 = profile.evidenceSamples[1]
   return {
-    synthesis: profile.synthesis,
-    offer: profile.business.offer,
-    audience: profile.business.audience,
-    stage: profile.business.stage,
-    differentiators: profile.business.differentiators ?? '',
-    beliefs: profile.positioning?.beliefs ?? '',
-    tensions: profile.positioning?.tensions ?? '',
-    formality: profile.voice.formality,
-    rhythm: profile.voice.rhythm,
-    contextLevel: profile.voice.contextLevel,
-    humor: profile.voice.humor ?? '',
-    preferredTerms: listToLines(profile.preferredTerms),
-    forbiddenTerms: listToLines(profile.forbiddenTerms),
-    repertoireNotes: profile.repertoireNotes ?? '',
-    exposureLimits: listToLines(profile.exposureLimits),
     soundsLikeExample: sounds?.example ?? '',
     soundsLikeWhy: sounds?.why ?? '',
     doesNotExample: doesNot?.example ?? '',
     doesNotWhy: doesNot?.why ?? '',
     evidenceKind: evidence?.kind ?? 'caption',
     evidenceText: evidence?.text ?? '',
-    evidencePatterns: listToLines(evidence?.patternsObserved),
-    instructionsForAgents: profile.instructionsForAgents ?? '',
-  }
-}
-
-function provisionalBase(brandId: string, form: EditorState): BrandProfile {
-  const now = new Date().toISOString()
-  return {
-    id: `bp_pending_${brandId}`,
-    brandId,
-    version: 1,
-    status: 'provisional',
-    synthesis: form.synthesis.trim() || 'Descreva a marca em uma síntese clara.',
-    business: {
-      offer: form.offer.trim() || 'Oferta principal a detalhar',
-      audience: form.audience.trim() || 'Público prioritário a detalhar',
-      stage: form.stage.trim() || 'validação',
-    },
-    voice: {
-      formality: form.formality.trim() || 'próxima',
-      rhythm: form.rhythm.trim() || 'frases médias',
-      contextLevel: form.contextLevel.trim() || 'assume contexto geral do mercado',
-      vocabulary: [],
-      colloquialisms: [],
-    },
-    preferredTerms: [],
-    forbiddenTerms: [],
-    exposureLimits: [],
-    evidenceSamples: [],
-    soundsLike: [],
-    doesNotSoundLike: [],
-    createdAt: now,
-    updatedAt: now,
+    evidencePatterns: (evidence?.patternsObserved ?? []).join('\n'),
+    evidenceKind2: evidence2?.kind ?? 'bio',
+    evidenceText2: evidence2?.text ?? '',
   }
 }
 
@@ -155,88 +85,114 @@ function buildExamples(example: string, why: string): BrandProfileExample[] {
   return [{ example: ex, why: reason }]
 }
 
-function buildEvidence(form: EditorState, existing: BrandProfileEvidenceSample[]): BrandProfileEvidenceSample[] {
-  const text = form.evidenceText.trim()
-  if (!text) return existing
-  const next: BrandProfileEvidenceSample = {
-    id: existing[0]?.id ?? `ev_${Date.now()}`,
-    kind: form.evidenceKind,
-    text,
-    patternsObserved: linesToList(form.evidencePatterns),
-    evidence: existing[0]?.evidence ?? 'fact',
+function buildEvidence(form: CalibrationState, existing: BrandProfileEvidenceSample[]): BrandProfileEvidenceSample[] {
+  const samples: BrandProfileEvidenceSample[] = []
+  const text1 = form.evidenceText.trim()
+  if (text1) {
+    samples.push({
+      id: existing[0]?.id ?? `ev_${Date.now()}`,
+      kind: form.evidenceKind,
+      text: text1,
+      patternsObserved: form.evidencePatterns
+        .split(/\r?\n|,/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+      evidence: existing[0]?.evidence ?? 'fact',
+    })
   }
-  if (existing.length === 0) return [next]
-  return [next, ...existing.slice(1)]
+  const text2 = form.evidenceText2.trim()
+  if (text2) {
+    samples.push({
+      id: existing[1]?.id ?? `ev2_${Date.now()}`,
+      kind: form.evidenceKind2,
+      text: text2,
+      patternsObserved: [],
+      evidence: existing[1]?.evidence ?? 'fact',
+    })
+  }
+  return samples.length ? samples : existing
 }
 
-function applyFormToProfile(base: BrandProfile, form: EditorState): BrandProfile {
-  const beliefs = form.beliefs.trim()
+function provisionalFromProposal(brandId: string, proposal: ProfileProposal): BrandProfile {
+  const now = new Date().toISOString()
   return {
-    ...base,
-    synthesis: form.synthesis.trim() || base.synthesis,
-    business: {
-      offer: form.offer.trim() || base.business.offer,
-      audience: form.audience.trim() || base.business.audience,
-      stage: form.stage.trim() || base.business.stage,
-      differentiators: form.differentiators.trim() || undefined,
-    },
-    positioning: beliefs
-      ? {
-          beliefs,
-          tensions: form.tensions.trim() || undefined,
-        }
-      : base.positioning,
-    voice: {
-      formality: form.formality.trim() || base.voice.formality,
-      rhythm: form.rhythm.trim() || base.voice.rhythm,
-      contextLevel: form.contextLevel.trim() || base.voice.contextLevel,
-      vocabulary: base.voice.vocabulary,
-      colloquialisms: base.voice.colloquialisms,
-      humor: form.humor.trim() || undefined,
-      emojiPolicy: base.voice.emojiPolicy,
-    },
-    preferredTerms: linesToList(form.preferredTerms),
-    forbiddenTerms: linesToList(form.forbiddenTerms),
-    repertoireNotes: form.repertoireNotes.trim() || undefined,
-    exposureLimits: linesToList(form.exposureLimits),
-    soundsLike: buildExamples(form.soundsLikeExample, form.soundsLikeWhy).length
-      ? buildExamples(form.soundsLikeExample, form.soundsLikeWhy)
-      : base.soundsLike,
-    doesNotSoundLike: buildExamples(form.doesNotExample, form.doesNotWhy).length
-      ? buildExamples(form.doesNotExample, form.doesNotWhy)
-      : base.doesNotSoundLike,
-    evidenceSamples: buildEvidence(form, base.evidenceSamples),
-    instructionsForAgents: form.instructionsForAgents.trim() || undefined,
+    id: `bp_pending_${brandId}`,
+    brandId,
+    version: 1,
     status: 'provisional',
-    updatedAt: new Date().toISOString(),
+    synthesis: proposal.synthesis,
+    business: {
+      offer: proposal.offer,
+      audience: proposal.audience,
+      stage: proposal.stage,
+      differentiators: proposal.differentiators,
+      constraints: proposal.exposureLimits[0],
+    },
+    positioning: proposal.beliefs
+      ? { beliefs: proposal.beliefs, tensions: proposal.tensions }
+      : undefined,
+    voice: {
+      formality: proposal.formality,
+      rhythm: proposal.rhythm,
+      contextLevel: proposal.contextLevel,
+      vocabulary: [],
+      colloquialisms: [],
+      humor: proposal.humor,
+    },
+    preferredTerms: proposal.preferredTerms,
+    forbiddenTerms: proposal.forbiddenTerms,
+    repertoireNotes: proposal.repertoireNotes,
+    exposureLimits: proposal.exposureLimits,
+    evidenceSamples: [],
+    soundsLike: [],
+    doesNotSoundLike: [],
+    createdAt: now,
+    updatedAt: now,
   }
+}
+
+function ReviewRow({
+  label,
+  value,
+  source,
+}: {
+  label: string
+  value: string
+  source?: ProfileFieldSource
+}) {
+  if (!value.trim()) return null
+  return (
+    <div className="mk-profile-review__row">
+      <div className="mk-profile-review__meta">
+        <strong>{label}</strong>
+        {source ? <span className="mk-muted">{sourceLabel(source)}</span> : null}
+      </div>
+      <p>{value}</p>
+    </div>
+  )
 }
 
 /**
- * Perfil de marca (Wave 1) — editor em blocos: negócio → posicionamento → voz → evidências.
+ * Perfil para agentes: conferência do que veio da pesquisa/marca + calibração humana.
+ * Sem re-digitar oferta/público/voz — isso mora em Settings + pesquisa.
  */
 export function BrandProfilePanel({ brandId, client, initial = null }: Props) {
   const [profile, setProfile] = useState<BrandProfile | null>(initial)
-  const [form, setForm] = useState<EditorState>(() =>
-    initial ? editorFromProfile(initial) : emptyEditor(),
+  const [brand, setBrand] = useState<Brand | null>(null)
+  const [research, setResearch] = useState<BrandResearchSnapshot | null>(null)
+  const [proposal, setProposal] = useState<ProfileProposal | null>(null)
+  const [calibration, setCalibration] = useState<CalibrationState>(() =>
+    initial ? calibrationFromProfile(initial) : emptyCalibration(),
   )
+  const [showCalibration, setShowCalibration] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [versions, setVersions] = useState<Array<{
-    version: number
-    status: BrandProfile['status']
-    archivedAt: string
-    current: boolean
-  }>>([])
-  const [diffLines, setDiffLines] = useState<Array<{ path: string; before: string | null; after: string | null }>>([])
-  const [historyBusy, setHistoryBusy] = useState(false)
+  const [consistencyNotes, setConsistencyNotes] = useState<string[]>([])
   const copy = identityCopy.brandProfile
   const isMock = client.mode === 'memory'
 
-  function patchForm(patch: Partial<EditorState>) {
-    setForm((current) => ({ ...current, ...patch }))
-  }
+  const hasResearch = Boolean(research?.report && (research.status === 'ready' || research.reviewStatus === 'approved'))
 
   useEffect(() => {
     let cancelled = false
@@ -244,11 +200,34 @@ export function BrandProfilePanel({ brandId, client, initial = null }: Props) {
       setBusy(true)
       setError(null)
       try {
-        const next = await client.getBrandProfile(brandId)
+        const [nextProfile, nextBrand, nextResearch] = await Promise.all([
+          client.getBrandProfile(brandId),
+          isMock ? Promise.resolve(null) : marketingApi.brand(brandId),
+          isMock ? Promise.resolve(null) : marketingApi.brandResearch(brandId).catch(() => null),
+        ])
         if (cancelled) return
-        setProfile(next)
-        setForm(next ? editorFromProfile(next) : emptyEditor())
-        if (!next) setMessage(isMock ? copy.emptyMock : copy.empty)
+        setBrand(nextBrand)
+        setResearch(nextResearch)
+        const nextProposal = nextBrand ? proposeProfileFromSources(nextBrand, nextResearch) : null
+        setProposal(nextProposal)
+        setCalibration(nextProfile ? calibrationFromProfile(nextProfile) : emptyCalibration())
+
+        if (nextProfile) {
+          setProfile(nextProfile)
+        } else if (nextProposal && !isMock) {
+          const base = provisionalFromProposal(brandId, nextProposal)
+          const saved = await client.saveBrandProfile(mergeProposalIntoProfile(base, nextProposal, {
+            soundsLike: [],
+            doesNotSoundLike: [],
+            evidenceSamples: [],
+          }))
+          if (cancelled) return
+          setProfile(saved)
+          setMessage(copy.autoSaved)
+        } else {
+          setProfile(null)
+          setMessage(isMock ? copy.emptyMock : copy.empty)
+        }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Falha ao carregar perfil.')
       } finally {
@@ -258,35 +237,64 @@ export function BrandProfilePanel({ brandId, client, initial = null }: Props) {
     return () => {
       cancelled = true
     }
-  }, [brandId, client, copy.empty, copy.emptyMock, isMock])
+  }, [brandId, client, copy.autoSaved, copy.empty, copy.emptyMock, isMock])
 
-  async function load() {
-    setBusy(true)
-    setMessage(null)
-    setError(null)
-    try {
-      const next = await client.getBrandProfile(brandId)
-      setProfile(next)
-      setForm(next ? editorFromProfile(next) : emptyEditor())
-      if (!next) setMessage(isMock ? copy.emptyMock : copy.empty)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Falha ao carregar perfil.')
-    } finally {
-      setBusy(false)
-    }
+  const reviewRows = useMemo(() => {
+    if (!proposal) return []
+    return [
+      { label: 'Síntese', value: proposal.synthesis, source: proposal.sources.synthesis },
+      { label: 'Oferta', value: proposal.offer, source: proposal.sources.offer },
+      { label: 'Público', value: proposal.audience, source: proposal.sources.audience },
+      { label: 'Diferenciais', value: proposal.differentiators ?? '', source: proposal.sources.differentiators },
+      { label: 'Crenças', value: proposal.beliefs ?? '', source: proposal.sources.beliefs },
+      { label: 'Tensões', value: proposal.tensions ?? '', source: proposal.sources.tensions },
+      { label: 'Voz', value: [proposal.formality, proposal.rhythm, proposal.contextLevel].filter(Boolean).join(' · '), source: proposal.sources.formality },
+      { label: 'Termos preferidos', value: proposal.preferredTerms.join(', '), source: proposal.sources.preferredTerms },
+      { label: 'Termos proibidos', value: proposal.forbiddenTerms.join(', '), source: proposal.sources.forbiddenTerms },
+      { label: 'Limites', value: proposal.exposureLimits.join(' · '), source: proposal.sources.exposureLimits },
+    ].filter((row) => row.value.trim())
+  }, [proposal])
+
+  function patchCalibration(patch: Partial<CalibrationState>) {
+    setCalibration((current) => ({ ...current, ...patch }))
   }
 
-  async function onSave(event: FormEvent) {
-    event.preventDefault()
+  function refreshProposal() {
+    if (!brand) {
+      setError('Carregue a marca antes de aplicar a pesquisa.')
+      return
+    }
+    const next = proposeProfileFromSources(brand, research)
+    setProposal(next)
+    setMessage(copy.appliedFromResearch)
+    setError(null)
+  }
+
+  async function onSave() {
+    if (!proposal) {
+      setError(copy.needSources)
+      return
+    }
     setBusy(true)
     setMessage(null)
     setError(null)
     try {
-      const base = profile ?? (isMock ? fixtureBrandProfile(brandId) : provisionalBase(brandId, form))
-      const saved = await client.saveBrandProfile(applyFormToProfile({ ...base, brandId }, form))
+      const base = profile
+        ?? (isMock ? fixtureBrandProfile(brandId) : provisionalFromProposal(brandId, proposal))
+      const calibrationPayload = {
+        soundsLike: buildExamples(calibration.soundsLikeExample, calibration.soundsLikeWhy),
+        doesNotSoundLike: buildExamples(calibration.doesNotExample, calibration.doesNotWhy),
+        evidenceSamples: buildEvidence(calibration, base.evidenceSamples),
+      }
+      const next = mergeProposalIntoProfile(
+        { ...base, brandId },
+        proposal,
+        calibrationPayload,
+      )
+      const saved = await client.saveBrandProfile(next)
       setProfile(saved)
-      setForm(editorFromProfile(saved))
-      setMessage(`Perfil salvo (v${saved.version}) — ${saved.status === 'validated' ? 'validado' : 'rascunho'}.`)
+      setCalibration(calibrationFromProfile(saved))
+      setMessage(`Salvo · v${saved.version}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao salvar perfil.')
     } finally {
@@ -305,8 +313,8 @@ export function BrandProfilePanel({ brandId, client, initial = null }: Props) {
       }
       const saved = await client.validateBrandProfile(brandId)
       setProfile(saved)
-      setForm(editorFromProfile(saved))
-      setMessage(`Perfil validado (v${saved.version}).`)
+      setCalibration(calibrationFromProfile(saved))
+      setMessage(`Validado · v${saved.version}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Validação rejeitada — complete evidências e exemplos de voz.')
     } finally {
@@ -314,261 +322,209 @@ export function BrandProfilePanel({ brandId, client, initial = null }: Props) {
     }
   }
 
-  async function loadHistory() {
-    if (isMock) {
-      setMessage('Histórico de versões disponível na API HTTP (não no workbench mock).')
+  async function onConsistencyCheck() {
+    const texts = [
+      calibration.soundsLikeExample,
+      calibration.doesNotExample,
+      calibration.evidenceText,
+      calibration.evidenceText2,
+      proposal?.synthesis,
+      brand?.voice,
+    ].map((value) => value?.trim()).filter((value): value is string => Boolean(value))
+
+    if (texts.length === 0) {
+      setError(copy.consistencyNeedText)
       return
     }
-    setHistoryBusy(true)
+
+    setBusy(true)
+    setMessage(null)
     setError(null)
+    setConsistencyNotes([])
     try {
-      const next = await marketingApi.listBrandProfileVersions(brandId)
-      setVersions(next)
-      if (next.length === 0) setMessage(copy.historyEmpty)
+      const result = await marketingApi.runMarketingSkill(brandId, 'brand_consistency_check', {
+        texts,
+        labels: ['soa como', 'não soa', 'evidência 1', 'evidência 2', 'síntese', 'voz da marca'].slice(0, texts.length),
+      })
+      const out = result.output as {
+        score: number
+        summary: string
+        violations: Array<{ severity: string; message: string; fix?: string }>
+        strengths: string[]
+      }
+      setConsistencyNotes([
+        out.summary,
+        ...out.violations.map((item) => `[${item.severity}] ${item.message}${item.fix ? ` → ${item.fix}` : ''}`),
+        ...out.strengths.map((item) => `+ ${item}`),
+      ])
+      setMessage(copy.consistencyDone(out.score))
     } catch (err) {
       setError(toMessage(err))
     } finally {
-      setHistoryBusy(false)
+      setBusy(false)
     }
   }
 
-  async function showDiff(fromVersion: number) {
-    if (!profile || isMock) return
-    setHistoryBusy(true)
-    setError(null)
-    try {
-      const diff = await marketingApi.brandProfileDiff(brandId, fromVersion, profile.version)
-      setDiffLines(diff.changes)
-      if (diff.changes.length === 0) setMessage(copy.historyNoChanges)
-    } catch (err) {
-      setError(toMessage(err))
-    } finally {
-      setHistoryBusy(false)
-    }
-  }
+  const statusLine = profile
+    ? `${profile.status === 'validated' ? copy.statusValidated : copy.statusProvisional}${profile.version ? ` · v${profile.version}` : ''}`
+    : null
 
   return (
-    <section className="mk-panel mk-reveal" aria-labelledby="identity-brand-profile-title">
-      <header className="mk-page-header">
+    <section className="mk-identity-block" aria-labelledby="identity-brand-profile-title">
+      <header className="mk-identity-block__header">
         <div>
-          <p className="mk-eyebrow">{isMock ? 'Workbench · Wave 1' : 'Identity · Wave 1'}</p>
-          <h2 id="identity-brand-profile-title">{copy.title}</h2>
-          <p className="mk-page-lede">{copy.lede}</p>
+          <h3 id="identity-brand-profile-title">{copy.title}</h3>
+          <p className="mk-muted">{statusLine ?? copy.lede}</p>
+        </div>
+        <div className="mk-page-actions">
+          {!isMock ? (
+            <Link href={`/app/brands/${brandId}/research`} className="mk-button mk-button--quiet">
+              {hasResearch ? copy.openResearch : copy.startResearch}
+            </Link>
+          ) : null}
+          <Button type="button" variant="secondary" onClick={refreshProposal} disabled={busy || !brand}>
+            {copy.applyResearchCta}
+          </Button>
         </div>
       </header>
 
-      {profile ? (
-        <p className="mk-muted">
-          {profile.status === 'validated' ? copy.statusValidated : copy.statusProvisional}
-          {profile.version ? ` · v${profile.version}` : null}
+      {!hasResearch && !isMock ? (
+        <p className="mk-muted" role="status">
+          {copy.researchHint}{' '}
+          <Link href={`/app/brands/${brandId}/research`}>{copy.startResearch}</Link>
         </p>
-      ) : (
-        <p className="mk-muted">{isMock ? copy.emptyMock : copy.empty}</p>
-      )}
-
-      <form className="mk-stack" onSubmit={(event) => void onSave(event)}>
-        <fieldset className="mk-stack" style={{ border: 0, padding: 0, margin: 0 }}>
-          <legend className="mk-eyebrow">{copy.blockSynthesis}</legend>
-          <label className="mk-field">
-            <span className="mk-field__label">Síntese</span>
-            <textarea
-              className="mk-input"
-              rows={3}
-              value={form.synthesis}
-              onChange={(e) => patchForm({ synthesis: e.target.value })}
-              placeholder="Como a marca fala e o que entrega…"
-            />
-          </label>
-        </fieldset>
-
-        <fieldset className="mk-stack" style={{ border: 0, padding: 0, margin: 0 }}>
-          <legend className="mk-eyebrow">{copy.blockBusiness}</legend>
-          <div className="mk-form-grid mk-form-grid--2">
-            <label className="mk-field">
-              <span className="mk-field__label">Oferta</span>
-              <input className="mk-input" value={form.offer} onChange={(e) => patchForm({ offer: e.target.value })} />
-            </label>
-            <label className="mk-field">
-              <span className="mk-field__label">Público</span>
-              <input className="mk-input" value={form.audience} onChange={(e) => patchForm({ audience: e.target.value })} />
-            </label>
-            <label className="mk-field">
-              <span className="mk-field__label">Estágio</span>
-              <input className="mk-input" value={form.stage} onChange={(e) => patchForm({ stage: e.target.value })} />
-            </label>
-            <label className="mk-field">
-              <span className="mk-field__label">Diferenciais</span>
-              <input className="mk-input" value={form.differentiators} onChange={(e) => patchForm({ differentiators: e.target.value })} />
-            </label>
-          </div>
-        </fieldset>
-
-        <fieldset className="mk-stack" style={{ border: 0, padding: 0, margin: 0 }}>
-          <legend className="mk-eyebrow">{copy.blockPositioning}</legend>
-          <label className="mk-field">
-            <span className="mk-field__label">Crenças</span>
-            <textarea className="mk-input" rows={2} value={form.beliefs} onChange={(e) => patchForm({ beliefs: e.target.value })} />
-          </label>
-          <label className="mk-field">
-            <span className="mk-field__label">Tensões</span>
-            <textarea className="mk-input" rows={2} value={form.tensions} onChange={(e) => patchForm({ tensions: e.target.value })} />
-          </label>
-        </fieldset>
-
-        <fieldset className="mk-stack" style={{ border: 0, padding: 0, margin: 0 }}>
-          <legend className="mk-eyebrow">{copy.blockVoice}</legend>
-          <div className="mk-form-grid mk-form-grid--2">
-            <label className="mk-field">
-              <span className="mk-field__label">Formalidade</span>
-              <input className="mk-input" value={form.formality} onChange={(e) => patchForm({ formality: e.target.value })} />
-            </label>
-            <label className="mk-field">
-              <span className="mk-field__label">Ritmo</span>
-              <input className="mk-input" value={form.rhythm} onChange={(e) => patchForm({ rhythm: e.target.value })} />
-            </label>
-            <label className="mk-field">
-              <span className="mk-field__label">Nível de contexto</span>
-              <input className="mk-input" value={form.contextLevel} onChange={(e) => patchForm({ contextLevel: e.target.value })} />
-            </label>
-            <label className="mk-field">
-              <span className="mk-field__label">Humor</span>
-              <input className="mk-input" value={form.humor} onChange={(e) => patchForm({ humor: e.target.value })} />
-            </label>
-          </div>
-          <div className="mk-form-grid mk-form-grid--2">
-            <label className="mk-field">
-              <span className="mk-field__label">Termos preferidos (um por linha)</span>
-              <textarea className="mk-input" rows={3} value={form.preferredTerms} onChange={(e) => patchForm({ preferredTerms: e.target.value })} />
-            </label>
-            <label className="mk-field">
-              <span className="mk-field__label">Termos proibidos (um por linha)</span>
-              <textarea className="mk-input" rows={3} value={form.forbiddenTerms} onChange={(e) => patchForm({ forbiddenTerms: e.target.value })} />
-            </label>
-          </div>
-          <div className="mk-form-grid mk-form-grid--2">
-            <label className="mk-field">
-              <span className="mk-field__label">Soa como (exemplo)</span>
-              <textarea className="mk-input" rows={2} value={form.soundsLikeExample} onChange={(e) => patchForm({ soundsLikeExample: e.target.value })} />
-            </label>
-            <label className="mk-field">
-              <span className="mk-field__label">Por quê soa</span>
-              <textarea className="mk-input" rows={2} value={form.soundsLikeWhy} onChange={(e) => patchForm({ soundsLikeWhy: e.target.value })} />
-            </label>
-            <label className="mk-field">
-              <span className="mk-field__label">Não soa como (exemplo)</span>
-              <textarea className="mk-input" rows={2} value={form.doesNotExample} onChange={(e) => patchForm({ doesNotExample: e.target.value })} />
-            </label>
-            <label className="mk-field">
-              <span className="mk-field__label">Por quê não soa</span>
-              <textarea className="mk-input" rows={2} value={form.doesNotWhy} onChange={(e) => patchForm({ doesNotWhy: e.target.value })} />
-            </label>
-          </div>
-        </fieldset>
-
-        <fieldset className="mk-stack" style={{ border: 0, padding: 0, margin: 0 }}>
-          <legend className="mk-eyebrow">{copy.blockEvidence}</legend>
-          <div className="mk-form-grid mk-form-grid--2">
-            <label className="mk-field">
-              <span className="mk-field__label">Tipo de evidência</span>
-              <select
-                className="mk-input"
-                value={form.evidenceKind}
-                onChange={(e) => patchForm({ evidenceKind: e.target.value as BrandProfileEvidenceKind })}
-              >
-                {EVIDENCE_KINDS.map((kind) => (
-                  <option key={kind} value={kind}>{kind}</option>
-                ))}
-              </select>
-            </label>
-            <label className="mk-field">
-              <span className="mk-field__label">Padrões observados</span>
-              <input className="mk-input" value={form.evidencePatterns} onChange={(e) => patchForm({ evidencePatterns: e.target.value })} />
-            </label>
-          </div>
-          <label className="mk-field">
-            <span className="mk-field__label">Amostra autoral</span>
-            <textarea
-              className="mk-input"
-              rows={3}
-              value={form.evidenceText}
-              onChange={(e) => patchForm({ evidenceText: e.target.value })}
-              placeholder="Legenda, bio, atendimento…"
-            />
-          </label>
-          <label className="mk-field">
-            <span className="mk-field__label">Repertório</span>
-            <textarea className="mk-input" rows={2} value={form.repertoireNotes} onChange={(e) => patchForm({ repertoireNotes: e.target.value })} />
-          </label>
-          <label className="mk-field">
-            <span className="mk-field__label">Limites de exposição (um por linha)</span>
-            <textarea className="mk-input" rows={2} value={form.exposureLimits} onChange={(e) => patchForm({ exposureLimits: e.target.value })} />
-          </label>
-          <label className="mk-field">
-            <span className="mk-field__label">Instruções para agentes</span>
-            <textarea className="mk-input" rows={2} value={form.instructionsForAgents} onChange={(e) => patchForm({ instructionsForAgents: e.target.value })} />
-          </label>
-        </fieldset>
-
-        <div className="mk-page-actions">
-          <button type="button" className="mk-button mk-button--secondary" onClick={() => void load()} disabled={busy}>
-            {copy.loadCta}
-          </button>
-          <button type="submit" className="mk-button mk-button--primary" disabled={busy}>
-            {isMock ? copy.saveCtaMock : copy.saveCta}
-          </button>
-          <button type="button" className="mk-button mk-button--secondary" onClick={() => void onValidate()} disabled={busy || !profile}>
-            {copy.validateCta}
-          </button>
-          {!isMock ? (
-            <button type="button" className="mk-button mk-button--quiet" onClick={() => void loadHistory()} disabled={busy || historyBusy}>
-              {copy.historyLoad}
-            </button>
-          ) : null}
-        </div>
-      </form>
-
-      {!isMock && versions.length > 0 ? (
-        <div className="mk-stack" style={{ marginTop: '1.5rem' }}>
-          <p className="mk-eyebrow">{copy.historyTitle}</p>
-          <ul className="mk-stack" style={{ listStyle: 'none', padding: 0 }}>
-            {versions.map((item) => (
-              <li key={item.version} className="mk-page-actions" style={{ justifyContent: 'space-between' }}>
-                <span>
-                  v{item.version} · {item.status}
-                  {item.current ? ` · ${copy.historyCurrent}` : null}
-                  <small className="mk-muted"> · {new Date(item.archivedAt).toLocaleString('pt-BR')}</small>
-                </span>
-                {!item.current && profile ? (
-                  <button
-                    type="button"
-                    className="mk-button mk-button--quiet"
-                    disabled={historyBusy}
-                    onClick={() => void showDiff(item.version)}
-                  >
-                    {copy.historyDiff}
-                  </button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-          {diffLines.length > 0 ? (
-            <ul className="mk-stack" style={{ listStyle: 'none', padding: 0 }}>
-              {diffLines.map((change) => (
-                <li key={change.path} className="mk-muted">
-                  <strong>{change.path}</strong>
-                  {': '}
-                  <span>{change.before ?? '∅'}</span>
-                  {' → '}
-                  <span>{change.after ?? '∅'}</span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
       ) : null}
 
+      <div className="mk-wizard-fields">
+        <div className="mk-profile-review">
+          <h4>{copy.reviewTitle}</h4>
+          {reviewRows.length === 0 ? (
+            <p className="mk-muted">{copy.reviewEmpty}</p>
+          ) : (
+            reviewRows.map((row) => (
+              <ReviewRow key={row.label} label={row.label} value={row.value} source={row.source} />
+            ))
+          )}
+          <p className="mk-muted">{copy.reviewHint}</p>
+        </div>
+
+        <details
+          className="mk-advanced-fields mk-brand-disclosure"
+          open={showCalibration}
+          onToggle={(event) => setShowCalibration((event.target as HTMLDetailsElement).open)}
+        >
+          <summary>
+            <span>
+              <strong>{copy.calibrateTitle}</strong>
+              <small>{copy.calibrateHint}</small>
+            </span>
+          </summary>
+          <div className="mk-brand-disclosure__content mk-wizard-fields">
+            <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
+              <Field label="Soa como a marca">
+                <Textarea
+                  rows={3}
+                  value={calibration.soundsLikeExample}
+                  onChange={(e) => patchCalibration({ soundsLikeExample: e.target.value })}
+                  placeholder="Exemplo de frase autoral"
+                />
+              </Field>
+              <Field label="Por quê soa">
+                <Textarea
+                  rows={3}
+                  value={calibration.soundsLikeWhy}
+                  onChange={(e) => patchCalibration({ soundsLikeWhy: e.target.value })}
+                />
+              </Field>
+              <Field label="Não soa como">
+                <Textarea
+                  rows={3}
+                  value={calibration.doesNotExample}
+                  onChange={(e) => patchCalibration({ doesNotExample: e.target.value })}
+                />
+              </Field>
+              <Field label="Por quê não soa">
+                <Textarea
+                  rows={3}
+                  value={calibration.doesNotWhy}
+                  onChange={(e) => patchCalibration({ doesNotWhy: e.target.value })}
+                />
+              </Field>
+            </div>
+            <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
+              <Field label="Evidência 1 — tipo">
+                <Select
+                  value={calibration.evidenceKind}
+                  onChange={(e) => patchCalibration({ evidenceKind: e.target.value as BrandProfileEvidenceKind })}
+                >
+                  {(Object.keys(EVIDENCE_KIND_LABELS) as BrandProfileEvidenceKind[]).map((kind) => (
+                    <option key={kind} value={kind}>{EVIDENCE_KIND_LABELS[kind]}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Padrões observados">
+                <Input
+                  value={calibration.evidencePatterns}
+                  onChange={(e) => patchCalibration({ evidencePatterns: e.target.value })}
+                  placeholder="frases curtas, tom direto"
+                />
+              </Field>
+            </div>
+            <Field label="Evidência 1 — amostra">
+              <Textarea
+                rows={3}
+                value={calibration.evidenceText}
+                onChange={(e) => patchCalibration({ evidenceText: e.target.value })}
+                placeholder="Legenda, bio ou atendimento real"
+              />
+            </Field>
+            <Field label="Evidência 2 — tipo">
+              <Select
+                value={calibration.evidenceKind2}
+                onChange={(e) => patchCalibration({ evidenceKind2: e.target.value as BrandProfileEvidenceKind })}
+              >
+                {(Object.keys(EVIDENCE_KIND_LABELS) as BrandProfileEvidenceKind[]).map((kind) => (
+                  <option key={kind} value={kind}>{EVIDENCE_KIND_LABELS[kind]}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Evidência 2 — amostra">
+              <Textarea
+                rows={3}
+                value={calibration.evidenceText2}
+                onChange={(e) => patchCalibration({ evidenceText2: e.target.value })}
+                placeholder="Segunda evidência (obrigatória para validar)"
+              />
+            </Field>
+          </div>
+        </details>
+
+        <div className="mk-page-actions">
+          <Button type="button" onClick={() => void onSave()} disabled={busy || !proposal}>
+            {isMock ? copy.saveCtaMock : copy.saveCta}
+          </Button>
+          {!isMock ? (
+            <Button type="button" variant="secondary" onClick={() => void onConsistencyCheck()} disabled={busy}>
+              {busy ? copy.consistencyBusy : copy.consistencyCta}
+            </Button>
+          ) : null}
+          {showCalibration ? (
+            <Button type="button" variant="secondary" onClick={() => void onValidate()} disabled={busy || !profile}>
+              {copy.validateCta}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
       {error ? <p role="alert" className="mk-field__error">{error}</p> : null}
-      {message ? <p role="status">{message}</p> : null}
+      {message ? <p role="status" className="mk-muted">{message}</p> : null}
+      {consistencyNotes.length > 0 ? (
+        <ul className="mk-stack--list">
+          {consistencyNotes.map((note) => (
+            <li key={note} className="mk-muted">{note}</li>
+          ))}
+        </ul>
+      ) : null}
     </section>
   )
 }

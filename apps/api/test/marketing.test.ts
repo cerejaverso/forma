@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict'
-import type { AddressInfo } from 'node:net'
 import { describe, it } from 'node:test'
-import { serve } from '@hono/node-server'
 import {
   IMAGE_MODEL,
   type BrandResearchReport,
   type BrandResearchStreamEvent,
 } from '@forma/contracts'
 import sharp from 'sharp'
-import { WebSocket, WebSocketServer } from 'ws'
 import { signSessionJwt } from '../src/auth.js'
 import { AuthService, SESSION_COOKIE } from '../src/auth.js'
 import { createApp } from '../src/app.js'
@@ -103,58 +100,60 @@ function researchReport(): BrandResearchReport {
   }
 }
 
-async function withWebsocketServer(
+async function collectResearchSse(
   app: Awaited<ReturnType<typeof fixture>>['app'],
-  run: (baseUrl: string) => Promise<void>,
-) {
-  const wss = new WebSocketServer({ noServer: true })
-  const server = serve({
-    fetch: app.fetch,
-    hostname: '127.0.0.1',
-    port: 0,
-    websocket: { server: wss },
-  })
-  await new Promise<void>((resolve) => {
-    server.once('listening', () => resolve())
-  })
-  const address = server.address() as AddressInfo
-  const baseUrl = `http://127.0.0.1:${address.port}`
-  try {
-    await run(baseUrl)
-  } finally {
-    await new Promise<void>((resolve, reject) => {
-      wss.close((error) => (error ? reject(error) : resolve()))
-    }).catch(() => undefined)
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()))
-    })
-  }
-}
-
-function collectResearchWebsocket(
-  url: string,
+  path: string,
   cookie: string,
 ) {
-  return new Promise<BrandResearchStreamEvent[]>((resolve, reject) => {
-    const events: BrandResearchStreamEvent[] = []
-    const ws = new WebSocket(url, { headers: { cookie } })
-    const timer = setTimeout(() => {
-      ws.close()
-      reject(new Error('timeout waiting for research websocket'))
-    }, 10_000)
-
-    ws.on('message', (data) => {
-      events.push(JSON.parse(String(data)) as BrandResearchStreamEvent)
-    })
-    ws.on('close', () => {
-      clearTimeout(timer)
-      resolve(events)
-    })
-    ws.on('error', (error) => {
-      clearTimeout(timer)
-      reject(error)
-    })
+  const response = await app.request(path, {
+    headers: {
+      cookie,
+      Accept: 'text/event-stream',
+    },
   })
+  assert.equal(response.status, 200, await response.clone().text())
+  assert.ok(response.body, 'expected an SSE body')
+
+  const events: BrandResearchStreamEvent[] = []
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const timer = setTimeout(() => {
+    void reader.cancel().catch(() => undefined)
+  }, 10_000)
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let separator = buffer.indexOf('\n\n')
+      while (separator >= 0) {
+        const frame = buffer.slice(0, separator)
+        buffer = buffer.slice(separator + 2)
+        const data = frame
+          .split('\n')
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).replace(/^ /, ''))
+          .join('\n')
+        if (data) {
+          const event = JSON.parse(data) as BrandResearchStreamEvent
+          events.push(event)
+          if (event.type === 'report.completed' || event.type === 'research.failed') {
+            return events
+          }
+        }
+        separator = buffer.indexOf('\n\n')
+      }
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+
+  if (events.some((event) => event.type === 'report.completed' || event.type === 'research.failed')) {
+    return events
+  }
+  throw new Error('timeout waiting for research SSE')
 }
 
 function cookieFrom(response: Response) {
@@ -637,7 +636,7 @@ describe('pesquisa auditável de marca', () => {
     }
   })
 
-  it('persiste via WebSocket e exige revisão otimista antes da aprovação', async () => {
+  it('persiste via SSE e exige revisão otimista antes da aprovação', async () => {
     const report = researchReport()
     const brandResearchService: BrandResearchService = {
       async start() {
@@ -672,13 +671,11 @@ describe('pesquisa auditável de marca', () => {
       assert.equal(createResponse.status, 201)
       const brandId = (await createResponse.json() as { brand: { id: string } }).brand.id
 
-      let events: BrandResearchStreamEvent[] = []
-      await withWebsocketServer(app, async (baseUrl) => {
-        events = await collectResearchWebsocket(
-          `${baseUrl.replace('http', 'ws')}/api/brands/${brandId}/research/ws`,
-          cookie,
-        )
-      })
+      const events = await collectResearchSse(
+        app,
+        `/api/brands/${brandId}/research/stream`,
+        cookie,
+      )
 
       assert.equal(events[0]?.type, 'research.started')
       const terminalEvents = events.filter((event) => (

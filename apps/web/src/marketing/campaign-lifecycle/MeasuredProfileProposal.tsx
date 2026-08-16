@@ -34,7 +34,7 @@ function observationsFromText(value: string): string[] | undefined {
  * Painel measured → Brand Profile.
  * Proposta por padrão; persistência só com ação explícita (`persist: true` no servidor).
  */
-export function MeasuredProfileProposal({ campaignId, brandId: _brandId, lifecycle, notify }: Props) {
+export function MeasuredProfileProposal({ campaignId, brandId, lifecycle, notify }: Props) {
   const copy = measuredProfileProposalCopy
   const [source, setSource] = useState<'manual' | 'meta_insights'>('manual')
   const [observations, setObservations] = useState('')
@@ -44,9 +44,10 @@ export function MeasuredProfileProposal({ campaignId, brandId: _brandId, lifecyc
   const [ctr, setCtr] = useState('')
   const [conversions, setConversions] = useState('')
   const [response, setResponse] = useState<MeasuredProfileUpdateResult | null>(null)
-  const [busy, setBusy] = useState<'idle' | 'propose' | 'apply'>('idle')
+  const [busy, setBusy] = useState<'idle' | 'propose' | 'apply' | 'ideas'>('idle')
   const [error, setError] = useState<string | null>(null)
   const [appliedVersion, setAppliedVersion] = useState<number | null>(null)
+  const [ideasCount, setIdeasCount] = useState<number | null>(null)
 
   if (lifecycle !== 'measured') return null
 
@@ -79,6 +80,30 @@ export function MeasuredProfileProposal({ campaignId, brandId: _brandId, lifecyc
       setResponse(next)
     } catch (err) {
       setResponse(null)
+      const message = toMessage(err)
+      setError(message)
+      notify?.(message, 'error')
+    } finally {
+      setBusy('idle')
+    }
+  }
+
+  async function onQueueNextContent() {
+    setBusy('ideas')
+    setError(null)
+    try {
+      const input = buildInput(false)
+      const result = await marketingApi.measuredNextContent(campaignId, {
+        source: input.source,
+        metrics: input.metrics,
+        observations: input.observations,
+      })
+      setIdeasCount(result.ideas.length)
+      notify?.(
+        `${result.ideas.length} ideias enfileiradas em Conteúdo (origem measured).`,
+        'success',
+      )
+    } catch (err) {
       const message = toMessage(err)
       setError(message)
       notify?.(message, 'error')
@@ -120,9 +145,10 @@ export function MeasuredProfileProposal({ campaignId, brandId: _brandId, lifecyc
         </div>
       </header>
 
+      <div className="mk-wizard-fields">
       <p className="mk-muted" role="note">{copy.disclaimer}</p>
 
-      <form className="mk-stack" onSubmit={(event) => void onPropose(event)}>
+      <form className="mk-wizard-fields" onSubmit={(event) => void onPropose(event)}>
         <label className="mk-field">
           <span className="mk-field__label">{copy.sourceLabel}</span>
           <select
@@ -147,7 +173,7 @@ export function MeasuredProfileProposal({ campaignId, brandId: _brandId, lifecyc
           />
         </label>
 
-        <fieldset className="mk-stack">
+        <fieldset className="mk-wizard-fields" style={{ border: 0, padding: 0, margin: 0 }}>
           <legend className="mk-field__label">{copy.metricsLabel}</legend>
           <div className="mk-inline-fields">
             <label className="mk-field">
@@ -202,16 +228,32 @@ export function MeasuredProfileProposal({ campaignId, brandId: _brandId, lifecyc
           <button type="submit" className="mk-button mk-button--primary" disabled={busy !== 'idle'}>
             {busy === 'propose' ? copy.generating : copy.generateCta}
           </button>
+          <button
+            type="button"
+            className="mk-button mk-button--secondary"
+            disabled={busy !== 'idle'}
+            onClick={() => void onQueueNextContent()}
+          >
+            {busy === 'ideas' ? 'Enfileirando…' : 'Gerar próximo conteúdo'}
+          </button>
+          <a href={`/app/brands/${brandId}/edit#conteudo`} className="mk-button mk-button--quiet">
+            Abrir Conteúdo
+          </a>
         </div>
       </form>
 
       {error ? <p className="mk-inline-error" role="alert">{error}</p> : null}
+      {ideasCount != null ? (
+        <p className="mk-muted" role="status">
+          {ideasCount} ideias com origem measured na fila de Conteúdo.
+        </p>
+      ) : null}
       {appliedVersion != null ? (
         <p className="mk-muted" role="status">{copy.applied(appliedVersion)}</p>
       ) : null}
 
       {proposal ? (
-        <div className="mk-stack" data-persisted={response?.persisted === true ? 'true' : 'false'}>
+        <div className="mk-wizard-fields" data-persisted={response?.persisted === true ? 'true' : 'false'}>
           <h3>{response?.persisted ? copy.proposalTitlePersisted : copy.proposalTitle}</h3>
           <p className="mk-muted">
             {copy.versionHint(proposal.previousVersion, proposal.nextVersion)}
@@ -272,6 +314,7 @@ export function MeasuredProfileProposal({ campaignId, brandId: _brandId, lifecyc
           ) : null}
         </div>
       ) : null}
+      </div>
     </section>
   )
 }

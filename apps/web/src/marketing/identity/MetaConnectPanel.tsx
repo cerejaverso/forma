@@ -1,9 +1,15 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import type { MetaConnection, MetaInsightSyncResult } from './types'
 import type { IdentityMarketingClient } from './identityApi'
 import { identityCopy } from './copy'
 import { fixtureMetaConnection, fixtureOwnedInsights } from './fixtures'
-import { DataSourceBadge } from './DataSourceBadge'
+import { marketingApi, toMessage } from '../api'
+import { Button } from '../ui'
+import {
+  metaOAuthRedirectUri,
+  saveMetaOAuthReturn,
+  takeMetaEnrichmentNotice,
+} from './metaOAuthSession'
 
 type Props = {
   brandId: string
@@ -38,8 +44,8 @@ function statusLabel(status: MetaConnection['status'] | undefined, copy: typeof 
 }
 
 /**
- * Meta Connect + insights da conta própria.
- * Badges owned ≠ transparência pública. OAuth read-only via API.
+ * Meta Connect SaaS — um botão para conectar; OAuth completa no callback.
+ * Sem campos de state/token/page (isso era sandbox de engenharia).
  */
 export function MetaConnectPanel({
   brandId,
@@ -52,15 +58,10 @@ export function MetaConnectPanel({
   const [insights, setInsights] = useState<MetaInsightSyncResult | null>(initialInsights)
   const [busy, setBusy] = useState(false)
   const [syncing, setSyncing] = useState(false)
+  const [enriching, setEnriching] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [oauthState, setOauthState] = useState('')
-  const [accessToken, setAccessToken] = useState('')
-  const [oauthCode, setOauthCode] = useState('')
-  const [redirectUri, setRedirectUri] = useState(
-    () => (typeof window !== 'undefined' ? `${window.location.origin}/app/meta/oauth/callback` : ''),
-  )
-  const [pageId, setPageId] = useState('')
-  const [pageName, setPageName] = useState('')
+  const [notice, setNotice] = useState<string | null>(null)
+  const [applied, setApplied] = useState<string[]>([])
   const copy = identityCopy.metaConnect
   const isMock = client.mode === 'memory'
 
@@ -77,6 +78,11 @@ export function MetaConnectPanel({
         if (cancelled) return
         setConnection(nextConn)
         setInsights(nextInsights)
+        const oauthNotice = takeMetaEnrichmentNotice(brandId)
+        if (oauthNotice) {
+          setApplied(oauthNotice.applied)
+          setNotice(oauthNotice.llmUsed ? copy.enrichDoneLlm : copy.enrichDone)
+        }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Falha ao carregar Meta Connect.')
       } finally {
@@ -86,7 +92,7 @@ export function MetaConnectPanel({
     return () => {
       cancelled = true
     }
-  }, [brandId, client])
+  }, [brandId, client, copy.enrichDone, copy.enrichDoneLlm])
 
   async function refresh() {
     setBusy(true)
@@ -116,15 +122,13 @@ export function MetaConnectPanel({
         setInsights(owned)
         return
       }
-      const started = await client.startMetaOAuth(brandId, {
-        redirectUri: redirectUri.trim() || undefined,
-      })
+      const redirectUri = metaOAuthRedirectUri()
+      const started = await client.startMetaOAuth(brandId, { redirectUri })
+      saveMetaOAuthReturn({ brandId, state: started.state, redirectUri })
       setConnection(started.connection)
-      setOauthState(started.state)
-      window.open(started.authorizationUrl, '_blank', 'noopener,noreferrer')
+      window.location.assign(started.authorizationUrl)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao iniciar OAuth Meta.')
-    } finally {
       setBusy(false)
     }
   }
@@ -138,48 +142,6 @@ export function MetaConnectPanel({
       setInsights(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao desconectar Meta.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function onCodeComplete(event: FormEvent) {
-    event.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      const next = await client.completeMetaOAuth(brandId, {
-        state: oauthState.trim(),
-        code: oauthCode.trim(),
-        redirectUri: redirectUri.trim(),
-      })
-      setConnection(next)
-      setOauthCode('')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Falha ao concluir OAuth com code.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function onSandboxComplete(event: FormEvent) {
-    event.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      const next = await client.completeMetaOAuth(brandId, {
-        state: oauthState.trim(),
-        accessToken: accessToken.trim(),
-        assets: {
-          pageId: pageId.trim() || 'page_sandbox',
-          pageName: pageName.trim() || undefined,
-          adAccountIds: [],
-        },
-      })
-      setConnection(next)
-      setAccessToken('')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Falha ao concluir OAuth.')
     } finally {
       setBusy(false)
     }
@@ -213,178 +175,127 @@ export function MetaConnectPanel({
     }
   }
 
+  async function enrichFromMeta() {
+    if (isMock) {
+      setNotice('No mock, conecte no ambiente real para puxar a Meta.')
+      return
+    }
+    setEnriching(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const result = await marketingApi.enrichBrandFromMeta(brandId)
+      setApplied(result.applied)
+      setNotice(
+        result.applied.length === 0
+          ? copy.enrichEmpty
+          : result.llmUsed
+            ? copy.enrichDoneLlm
+            : copy.enrichDone,
+      )
+    } catch (err) {
+      setError(toMessage(err))
+    } finally {
+      setEnriching(false)
+    }
+  }
+
   const row = insights?.rows[0]
   const warnings = insights?.warnings ?? []
   const isConnected = connection?.status === 'connected'
   const canDisconnect = isConnected || connection?.status === 'pending' || connection?.status === 'needs_reauth'
-  const actionsBusy = busy || syncing
+  const actionsBusy = busy || syncing || enriching
+  const pageLabel = connection?.status === 'connected' && connection.assets.pageName
+    ? [connection.assets.pageName, connection.assets.igUsername ? `@${connection.assets.igUsername}` : null]
+        .filter(Boolean)
+        .join(' · ')
+    : null
 
   return (
-    <section className="mk-panel mk-reveal" aria-labelledby="identity-meta-connect-title">
-      <header className="mk-page-header">
+    <section className="mk-identity-block" aria-labelledby="identity-meta-connect-title">
+      <header className="mk-identity-block__header">
         <div>
-          <p className="mk-eyebrow">{isMock ? 'Workbench · Meta' : 'Identity · Meta'}</p>
-          <h2 id="identity-meta-connect-title">{copy.title}</h2>
-          <p className="mk-page-lede">{copy.lede}</p>
+          <h3 id="identity-meta-connect-title">{copy.title}</h3>
+          <p className="mk-muted">
+            {statusLabel(connection?.status, copy, isMock)}
+            {pageLabel ? ` · ${pageLabel}` : null}
+          </p>
         </div>
-        <DataSourceBadge kind="owned_insights" />
+        <div className="mk-page-actions">
+          {!isConnected ? (
+            <Button type="button" onClick={() => void connect()} disabled={actionsBusy}>
+              {isMock ? copy.connectCtaMock : copy.connectCta}
+            </Button>
+          ) : null}
+          {canDisconnect && !isMock ? (
+            <Button type="button" variant="quiet" onClick={() => void disconnect()} disabled={actionsBusy}>
+              {copy.disconnectCta}
+            </Button>
+          ) : null}
+          <Button type="button" variant="quiet" onClick={() => void refresh()} disabled={actionsBusy}>
+            {copy.refreshCta}
+          </Button>
+        </div>
       </header>
 
-      <p className="mk-muted">{statusLabel(connection?.status, copy, isMock)}</p>
-      <p className="mk-muted">{isMock ? copy.oauthHintMock : copy.oauthHint}</p>
-
-      {connection?.status === 'connected' && connection.assets.pageName ? (
-        <p>
-          Página: <strong>{connection.assets.pageName}</strong>
-          {connection.assets.igUsername ? ` · @${connection.assets.igUsername}` : null}
-        </p>
+      {isConnected ? (
+        <div className="mk-page-actions">
+          <Button type="button" onClick={() => void enrichFromMeta()} disabled={actionsBusy}>
+            {enriching ? copy.enrichBusy : copy.enrichCta}
+          </Button>
+          <Button type="button" variant="secondary" onClick={() => void syncInsights()} disabled={actionsBusy}>
+            {syncing ? copy.syncInsightsBusy : isMock ? copy.syncInsightsCtaMock : copy.syncInsightsCta}
+          </Button>
+          <Button type="button" variant="secondary" onClick={() => void syncIgInsights()} disabled={actionsBusy}>
+            {syncing ? copy.syncIgInsightsBusy : isMock ? copy.syncIgInsightsCtaMock : copy.syncIgInsightsCta}
+          </Button>
+        </div>
       ) : null}
 
-      <div className="mk-page-actions">
-        <button type="button" className="mk-button mk-button--secondary" onClick={() => void refresh()} disabled={actionsBusy}>
-          Atualizar status
-        </button>
-        <button type="button" className="mk-button mk-button--primary" onClick={() => void connect()} disabled={actionsBusy}>
-          {isMock ? copy.connectCtaMock : copy.connectCta}
-        </button>
-        {isConnected ? (
-          <>
-            <button
-              type="button"
-              className="mk-button mk-button--secondary"
-              onClick={() => void syncInsights()}
-              disabled={actionsBusy}
-            >
-              {syncing ? copy.syncInsightsBusy : isMock ? copy.syncInsightsCtaMock : copy.syncInsightsCta}
-            </button>
-            <button
-              type="button"
-              className="mk-button mk-button--secondary"
-              onClick={() => void syncIgInsights()}
-              disabled={actionsBusy}
-            >
-              {syncing ? copy.syncIgInsightsBusy : isMock ? copy.syncIgInsightsCtaMock : copy.syncIgInsightsCta}
-            </button>
-          </>
-        ) : null}
-        {canDisconnect && !isMock ? (
-          <button type="button" className="mk-button mk-button--quiet" onClick={() => void disconnect()} disabled={actionsBusy}>
-            {copy.disconnectCta}
-          </button>
-        ) : null}
-      </div>
-
-      {!isMock ? (
-        <>
-          <details className="mk-advanced-fields mk-brand-disclosure" style={{ marginTop: '1.25rem' }} open>
-            <summary>
-              <span>
-                <strong>OAuth · completar com code</strong>
-                <small>{copy.codeCompleteHint}</small>
-              </span>
-            </summary>
-            <form className="mk-stack mk-brand-disclosure__content" onSubmit={(event) => void onCodeComplete(event)}>
-              <label className="mk-field">
-                <span className="mk-field__label">State</span>
-                <input className="mk-input" value={oauthState} onChange={(e) => setOauthState(e.target.value)} required />
-              </label>
-              <label className="mk-field">
-                <span className="mk-field__label">{copy.codeLabel}</span>
-                <input
-                  className="mk-input"
-                  value={oauthCode}
-                  onChange={(e) => setOauthCode(e.target.value)}
-                  required
-                  autoComplete="off"
-                />
-              </label>
-              <label className="mk-field">
-                <span className="mk-field__label">{copy.redirectUriLabel}</span>
-                <input
-                  className="mk-input"
-                  value={redirectUri}
-                  onChange={(e) => setRedirectUri(e.target.value)}
-                  required
-                />
-              </label>
-              <button type="submit" className="mk-button mk-button--primary" disabled={actionsBusy}>
-                {copy.codeCompleteCta}
-              </button>
-            </form>
-          </details>
-
-          <details className="mk-advanced-fields mk-brand-disclosure" style={{ marginTop: '1rem' }}>
-            <summary>
-              <span>
-                <strong>Sandbox · oauth/complete</strong>
-                <small>{copy.sandboxCompleteHint}</small>
-              </span>
-            </summary>
-            <form className="mk-stack mk-brand-disclosure__content" onSubmit={(event) => void onSandboxComplete(event)}>
-              <label className="mk-field">
-                <span className="mk-field__label">State</span>
-                <input className="mk-input" value={oauthState} onChange={(e) => setOauthState(e.target.value)} required />
-              </label>
-              <label className="mk-field">
-                <span className="mk-field__label">Access token (teste)</span>
-                <input
-                  className="mk-input"
-                  type="password"
-                  value={accessToken}
-                  onChange={(e) => setAccessToken(e.target.value)}
-                  required
-                  minLength={8}
-                  autoComplete="off"
-                />
-              </label>
-              <div className="mk-form-grid mk-form-grid--2">
-                <label className="mk-field">
-                  <span className="mk-field__label">Page ID</span>
-                  <input className="mk-input" value={pageId} onChange={(e) => setPageId(e.target.value)} placeholder="page_1" />
-                </label>
-                <label className="mk-field">
-                  <span className="mk-field__label">Nome da página</span>
-                  <input className="mk-input" value={pageName} onChange={(e) => setPageName(e.target.value)} />
-                </label>
-              </div>
-              <button type="submit" className="mk-button mk-button--secondary" disabled={actionsBusy}>
-                {copy.completeCta}
-              </button>
-            </form>
-          </details>
-        </>
+      {isConnected ? <p className="mk-muted">{copy.enrichHint}</p> : null}
+      {notice ? <p role="status" className="mk-muted">{notice}</p> : null}
+      {applied.length > 0 ? (
+        <ul className="mk-muted" style={{ marginTop: 0 }}>
+          {applied.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
       ) : null}
 
       {error ? <p role="alert" className="mk-field__error">{error}</p> : null}
 
-      <div className="mk-stack" style={{ marginTop: '1.5rem' }}>
-        <h3>{copy.insightsEyebrow}</h3>
-        <p className="mk-muted">{isMock ? copy.insightsHintMock : copy.insightsHint}</p>
-        {insights?.syncedAt ? (
-          <p className="mk-muted">
-            Última sync: {new Date(insights.syncedAt).toLocaleString('pt-BR')}
-            {row?.dateStart && row?.dateStop ? ` · ${row.dateStart} → ${row.dateStop}` : null}
-          </p>
-        ) : null}
-        {row ? (
-          <ul>
-            <li>Impressões: {row.impressions?.toLocaleString('pt-BR')}</li>
-            <li>Cliques: {row.clicks?.toLocaleString('pt-BR')}</li>
-            <li>Spend: {row.spend?.toLocaleString('pt-BR', { style: 'currency', currency: row.currency ?? 'BRL' })}</li>
-            <li>CTR: {row.ctr != null ? `${row.ctr}%` : '—'}</li>
-            <li>Compras: {row.purchases ?? '—'}</li>
-          </ul>
-        ) : (
-          <p className="mk-muted">{isMock ? copy.insightsEmptyMock : copy.insightsEmpty}</p>
-        )}
-        {warnings.length > 0 ? (
-          <ul className="mk-field__error" role="status">
-            {warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
+      {isConnected || insights ? (
+        <div className="mk-identity-metrics">
+          <h4>{copy.insightsTitle}</h4>
+          {insights?.syncedAt ? (
+            <p className="mk-muted">
+              {new Date(insights.syncedAt).toLocaleString('pt-BR')}
+              {row?.dateStart && row?.dateStop ? ` · ${row.dateStart} → ${row.dateStop}` : null}
+            </p>
+          ) : null}
+          {row ? (
+            <dl className="mk-identity-metrics__grid">
+              <div><dt>Impressões</dt><dd>{row.impressions?.toLocaleString('pt-BR') ?? '—'}</dd></div>
+              <div><dt>Cliques</dt><dd>{row.clicks?.toLocaleString('pt-BR') ?? '—'}</dd></div>
+              <div>
+                <dt>Spend</dt>
+                <dd>{row.spend?.toLocaleString('pt-BR', { style: 'currency', currency: row.currency ?? 'BRL' }) ?? '—'}</dd>
+              </div>
+              <div><dt>CTR</dt><dd>{row.ctr != null ? `${row.ctr}%` : '—'}</dd></div>
+              <div><dt>Compras</dt><dd>{row.purchases ?? '—'}</dd></div>
+            </dl>
+          ) : (
+            <p className="mk-muted">{isMock ? copy.insightsEmptyMock : copy.insightsEmpty}</p>
+          )}
+          {warnings.length > 0 ? (
+            <ul className="mk-field__error" role="status">
+              {warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   )
 }

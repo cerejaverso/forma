@@ -23,6 +23,19 @@ npm test
 npm run build
 ```
 
+## Docker
+
+Deploy portátil (EC2 + Cloudflare em `https://forma.cerejaverso.com`, ou outro cloud) com imagens `api` + `web`:
+
+```bash
+cp .env.docker.example .env
+# TURSO_URL, TURSO_TOKEN, AUTH_SECRET, OPENAI_API_KEY
+# WEB_ORIGINS=https://forma.cerejaverso.com (já no example)
+docker compose up -d --build
+```
+
+CI publica em GHCR (`forma-api` / `forma-web`, amd64+arm64). Detalhes em [`docs/deploy/docker.md`](docs/deploy/docker.md).
+
 ## Identity + Meta Connect
 
 Docs de produto em `docs/product/`:
