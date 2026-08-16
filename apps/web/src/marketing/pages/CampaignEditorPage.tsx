@@ -23,7 +23,9 @@ import {
   type FormEvent,
 } from 'react'
 import { ApiError, marketingApi, toMessage, type ApiErrorDetail } from '../api'
-import { setActiveBrand } from '../activeBrand'
+import { readActiveBrand, setActiveBrand } from '../activeBrand'
+import { subscribeBrandResearch } from '../brandResearchMonitor'
+import { clearCampaignWizardDraft, readCampaignWizardDraft, writeCampaignWizardDraft } from '../campaignWizardDraft'
 import { ACCEPTED_IMAGE_TYPES, prepareAsset } from '../files'
 import { Link, navigate } from '../routes'
 import { ASSET_KIND_LABEL, CHANNELS, type Asset, type AssetKind, type Brand, type CampaignInput, type CampaignResource } from '../types'
@@ -147,36 +149,37 @@ function detailsFromZodIssues(issues: Array<{ path: PropertyKey[]; message: stri
 
 export function CampaignEditorPage({ notify }: { notify: Notify }) {
   const queryBrand = new URLSearchParams(location.search).get('brand') ?? ''
+  const restoredDraft = readCampaignWizardDraft()
   const [brands, setBrands] = useState<Brand[]>([])
   const [assets, setAssets] = useState<Asset[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [uploadingKind, setUploadingKind] = useState<AssetKind | null>(null)
   const [draggingKind, setDraggingKind] = useState<AssetKind | null>(null)
-  const [resourceNotes, setResourceNotes] = useState<Record<string, string>>({})
+  const [resourceNotes, setResourceNotes] = useState<Record<string, string>>(restoredDraft?.resourceNotes ?? {})
   const [error, setError] = useState('')
   const [errorDetails, setErrorDetails] = useState<string[]>([])
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
-  const [step, setStep] = useState(0)
-  const [furthestStep, setFurthestStep] = useState(0)
+  const [step, setStep] = useState(restoredDraft?.step ?? 0)
+  const [furthestStep, setFurthestStep] = useState(restoredDraft?.furthestStep ?? 0)
   const productInput = useRef<HTMLInputElement>(null)
   const referenceInput = useRef<HTMLInputElement>(null)
   const stepPanel = useRef<HTMLElement>(null)
   const productInputId = useId()
   const referenceInputId = useId()
-  const [form, setForm] = useState<CampaignInput>({
-    brandId: queryBrand,
-    name: '',
-    objective: 'Conversão',
-    theme: '',
-    offer: '',
-    channels: [],
-    startDate: localDate(1),
-    endDate: localDate(21),
-    frequency: '3 publicações por semana',
-    notes: '',
-    assetIds: [],
-  })
+  const [form, setForm] = useState<CampaignInput>(() => ({
+    brandId: queryBrand || restoredDraft?.form.brandId || '',
+    name: restoredDraft?.form.name ?? '',
+    objective: restoredDraft?.form.objective || 'Conversão',
+    theme: restoredDraft?.form.theme ?? '',
+    offer: restoredDraft?.form.offer ?? '',
+    channels: restoredDraft?.form.channels ?? [],
+    startDate: restoredDraft?.form.startDate || localDate(1),
+    endDate: restoredDraft?.form.endDate || localDate(21),
+    frequency: restoredDraft?.form.frequency || '3 publicações por semana',
+    notes: restoredDraft?.form.notes ?? '',
+    assetIds: restoredDraft?.form.assetIds ?? [],
+  }))
 
   const clearFieldError = (key: string) => {
     setFieldErrors((current) => {
@@ -212,10 +215,30 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
   }, [])
 
   useEffect(() => {
+    return subscribeBrandResearch(({ brandId, research }) => {
+      setBrands((current) => current.map((brand) => (
+        brand.id === brandId ? { ...brand, research } : brand
+      )))
+    })
+  }, [])
+
+  useEffect(() => {
+    writeCampaignWizardDraft({ form, step, furthestStep, resourceNotes })
+  }, [form, step, furthestStep, resourceNotes])
+
+  useEffect(() => {
     if (!form.brandId) return
     let cancelled = false
     const active = brands.find((brand) => brand.id === form.brandId)
-    if (active) setActiveBrand({ id: active.id, name: active.name })
+    if (active) {
+      const current = readActiveBrand()
+      setActiveBrand({
+        id: active.id,
+        name: active.name,
+        researchStatus: active.research?.status ?? current?.researchStatus,
+        researchReviewStatus: active.research?.reviewStatus ?? current?.researchReviewStatus,
+      })
+    }
     marketingApi.assets(form.brandId)
       .then((loaded) => { if (!cancelled) setAssets(loaded) })
       .catch((loadError) => { if (!cancelled) setError(toMessage(loadError)) })
@@ -381,6 +404,7 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
     setFieldErrors({})
     try {
       const campaign = await marketingApi.createCampaign(parsed.data)
+      clearCampaignWizardDraft()
       notify('Briefing salvo. A estratégia já pode ganhar forma.')
       navigate(`/app/campaigns/${campaign.id}`)
     } catch (saveError) {

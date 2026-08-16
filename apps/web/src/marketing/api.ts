@@ -834,6 +834,22 @@ export const marketingApi = {
   },
 }
 
+const GENERIC_VALIDATION = 'Revise os dados enviados.'
+
+const FRIENDLY_ERRORS: Record<string, string> = {
+  'Claim supported exige evidenceNote.': 'Não deu para montar as personas agora. Tente sugerir de novo ou adicione uma manualmente.',
+  'Uma afirmação comprovada precisa da nota de evidência.': 'Não deu para montar as personas agora. Tente sugerir de novo ou adicione uma manualmente.',
+}
+
 export function toMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Algo saiu do ritmo. Tente novamente.'
+  if (error instanceof ApiError && error.details?.length) {
+    const specific = error.details.map((detail) => detail.message?.trim()).filter(Boolean)
+    if (specific.length === 1) return specific[0]
+    if (specific.length > 1 && (!error.message || error.message === GENERIC_VALIDATION)) {
+      return specific[0]
+    }
+  }
+  const raw = error instanceof Error ? error.message : ''
+  if (raw && FRIENDLY_ERRORS[raw]) return FRIENDLY_ERRORS[raw]
+  return raw || 'Algo saiu do ritmo. Tente novamente.'
 }

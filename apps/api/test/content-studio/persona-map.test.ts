@@ -59,7 +59,7 @@ describe('persona map', () => {
         languageNotes: [],
         now: NOW,
       }),
-      /evidenceNote/,
+      /evidência/,
     )
   })
 

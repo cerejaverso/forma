@@ -1,9 +1,21 @@
 import { ArrowRight, Eye, EyeOff, Image, Megaphone, Sparkles } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type InvalidEvent } from 'react'
 import { marketingApi, toMessage } from '../api'
 import { navigate, Link } from '../routes'
 import type { User } from '../types'
 import { Button, Field, Input } from '../ui'
+
+function portugueseValidity(event: InvalidEvent<HTMLInputElement>, tooShort?: string) {
+  const el = event.currentTarget
+  if (el.validity.valueMissing) el.setCustomValidity('Preencha este campo.')
+  else if (el.validity.typeMismatch) el.setCustomValidity('Informe um e-mail válido.')
+  else if (el.validity.tooShort) el.setCustomValidity(tooShort || 'O texto é curto demais.')
+  else el.setCustomValidity('')
+}
+
+function clearCustomValidity(event: FormEvent<HTMLInputElement>) {
+  event.currentTarget.setCustomValidity('')
+}
 
 export function AuthPage({ mode, onAuthenticated }: {
   mode: 'login' | 'register'
@@ -15,12 +27,19 @@ export function AuthPage({ mode, onAuthenticated }: {
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [passwordError, setPasswordError] = useState('')
   const isRegister = mode === 'register'
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setLoading(true)
     setError('')
+    setPasswordError('')
+    if (isRegister && password.trim().length < 8) {
+      setPasswordError('Use pelo menos 8 caracteres.')
+      setLoading(false)
+      return
+    }
     try {
       const user = isRegister
         ? await marketingApi.register({ name, email, password })
@@ -67,21 +86,48 @@ export function AuthPage({ mode, onAuthenticated }: {
           <form onSubmit={submit} className="mk-auth__form">
             {isRegister ? (
               <Field label="Como podemos chamar você?" required>
-                <Input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Seu nome" required />
+                <Input
+                  autoComplete="name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  onInvalid={(event) => portugueseValidity(event)}
+                  onInput={clearCustomValidity}
+                  placeholder="Seu nome"
+                  required
+                />
               </Field>
             ) : null}
             <Field label="E-mail" required>
-              <Input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="voce@marca.com" required />
+              <Input
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                onInvalid={(event) => portugueseValidity(event)}
+                onInput={clearCustomValidity}
+                placeholder="voce@marca.com"
+                required
+              />
             </Field>
-            <Field label="Senha" hint={isRegister ? 'Use pelo menos 8 caracteres.' : undefined} required>
+            <Field
+              label="Senha"
+              hint={isRegister ? 'Use pelo menos 8 caracteres.' : undefined}
+              error={passwordError || undefined}
+              required
+            >
               <span className="mk-password-field">
                 <Input
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={isRegister ? 'new-password' : 'current-password'}
-                  minLength={8}
+                  minLength={isRegister ? 8 : undefined}
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="••••••••"
+                  onChange={(event) => {
+                    setPassword(event.target.value)
+                    if (passwordError) setPasswordError('')
+                  }}
+                  onInvalid={(event) => portugueseValidity(event, 'Use pelo menos 8 caracteres.')}
+                  onInput={clearCustomValidity}
+                  placeholder={isRegister ? 'Mínimo 8 caracteres' : 'Sua senha'}
                   required
                 />
                 <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}>

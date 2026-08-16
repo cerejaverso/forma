@@ -46,7 +46,7 @@ export function createPersonaMap(
 
   for (const claim of claims) {
     if (claim.status === 'supported' && !claim.evidenceNote?.trim()) {
-      throw new Error('Claim supported exige evidenceNote.')
+      throw new Error('Uma afirmação comprovada precisa da nota de evidência.')
     }
   }
 
