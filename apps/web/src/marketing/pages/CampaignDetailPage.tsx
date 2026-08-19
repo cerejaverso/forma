@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Copy, Download, ImagePlus, ListFilter, Megaphone, Search, ShieldCheck, Sparkles, Target, WandSparkles, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, ImagePlus, ListFilter, Megaphone, Plus, Search, ShieldCheck, Sparkles, Target, WandSparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marketingApi, ApiError, toMessage } from '../api'
 import { setActiveBrand } from '../activeBrand'
@@ -395,7 +395,7 @@ function PostDetail({ post, campaignId, brandId, generatingCreative, onGenerateC
   )
 }
 
-function OverviewView({ campaign, plan, posts, pillars, existingCreativeCount, missingCreativeCount, selectedPostId, onSelectPost, onViewCalendar, onViewPosts }: {
+function OverviewView({ campaign, plan, posts, pillars, existingCreativeCount, missingCreativeCount, selectedPostId, onSelectPost, onViewPosts }: {
   campaign: Campaign
   plan?: CampaignPlan | null
   posts: CampaignPost[]
@@ -404,7 +404,6 @@ function OverviewView({ campaign, plan, posts, pillars, existingCreativeCount, m
   missingCreativeCount: number
   selectedPostId: string
   onSelectPost: (postId: string) => void
-  onViewCalendar: () => void
   onViewPosts: () => void
 }) {
   const sortedPosts = chronologicalPosts(posts)
@@ -415,36 +414,107 @@ function OverviewView({ campaign, plan, posts, pillars, existingCreativeCount, m
   const period = campaign.startDate
     ? `${new Date(`${campaign.startDate.slice(0, 10)}T12:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}${campaign.endDate ? ` — ${new Date(`${campaign.endDate.slice(0, 10)}T12:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}` : ''}`
     : 'Não informado'
+  const strategyBody = plan?.strategy || plan?.rationale || 'O plano reúne a voz da marca, o objetivo e a frequência adequada para cada canal.'
   const strategyNotes = [
     ['Público', plan?.audienceInsight],
     ['Conversão', plan?.conversionStrategy],
     ['Direção criativa', plan?.creativeDirection],
     ['Frequência', plan?.cadenceRationale],
+    ['Por que este plano', plan?.rationale && plan.rationale !== plan.strategy && plan.rationale !== strategyBody ? plan.rationale : undefined],
     ['Métricas de sucesso', kpiText(plan?.kpis)],
   ].filter((entry): entry is [string, string] => Boolean(entry[1]))
+    .filter(([label, value]) => !(label === 'Conversão' && value === strategyBody))
+  const totalCreatives = existingCreativeCount + missingCreativeCount
+  const metaParts = [
+    period !== 'Não informado' ? period : null,
+    campaign.frequency || null,
+    campaign.channels?.length ? campaign.channels.join(', ') : null,
+    posts.length ? `${posts.length} ${posts.length === 1 ? 'publicação' : 'publicações'}` : null,
+    totalCreatives
+      ? `${existingCreativeCount} de ${totalCreatives} ${totalCreatives === 1 ? 'criativo' : 'criativos'}`
+      : null,
+  ].filter((part): part is string => Boolean(part))
+
+  const visiblePillars = pillars.slice(0, 4)
+  const extraPillars = pillars.slice(4)
+  const renderPillar = (pillar: (typeof pillars)[number], index: number) => {
+    const item = typeof pillar === 'string' ? { name: pillar, description: '' } : pillar
+    return (
+      <article key={`${item.name ?? item.title}-${index}`}>
+        <h3>{item.name ?? item.title ?? `Tema ${index + 1}`}</h3>
+      </article>
+    )
+  }
 
   return (
     <div className="mk-overview mk-reveal">
-      <section className="mk-strategy-lead">
-        <div><p className="mk-eyebrow">Estratégia</p><h2>{plan?.bigIdea || plan?.summary || 'Direção da campanha'}</h2></div>
-        <div><p>{plan?.strategy || plan?.rationale || 'O plano reúne a voz da marca, o objetivo e a frequência adequada para cada canal.'}</p>{plan?.rationale && plan.rationale !== plan.strategy ? <small>{plan.rationale}</small> : null}</div>
+      <section className="mk-ficha mk-strategy-lead">
+        <h2>{plan?.bigIdea || plan?.summary || 'Direção da campanha'}</h2>
+        <p>{strategyBody}</p>
+        {metaParts.length ? <p className="mk-campaign-meta">{metaParts.join(' · ')}</p> : null}
       </section>
 
-      <dl className="mk-campaign-facts">
-        <div><dt>Período</dt><dd>{period}</dd></div>
-        <div><dt>Frequência</dt><dd>{campaign.frequency || 'Não informada'}</dd></div>
-        <div><dt>Canais</dt><dd>{campaign.channels?.join(', ') || 'Não informados'}</dd></div>
-        <div><dt>Publicações</dt><dd>{posts.length}</dd></div>
-        <div><dt>Criativos prontos</dt><dd>{existingCreativeCount}{missingCreativeCount ? <small> · {missingCreativeCount} pendentes</small> : <small> · tudo pronto</small>}</dd></div>
-      </dl>
+      {pillars.length ? (
+        <section className="mk-ficha mk-pillars">
+          <div className="mk-section-heading">
+            <div>
+              <h2>{pillars.length === 1 ? 'Tema da campanha' : 'Temas da campanha'}</h2>
+            </div>
+          </div>
+          <div className="mk-ficha__list">
+            {visiblePillars.map((pillar, index) => renderPillar(pillar, index))}
+          </div>
+          {extraPillars.length ? (
+            <details className="mk-ficha__more">
+              <summary>Mais {extraPillars.length} {extraPillars.length === 1 ? 'tema' : 'temas'}</summary>
+              <div className="mk-ficha__list">
+                {extraPillars.map((pillar, index) => renderPillar(pillar, index + visiblePillars.length))}
+              </div>
+            </details>
+          ) : null}
+        </section>
+      ) : null}
 
-      <div className="mk-overview-grid">
-        {pillars.length ? <section className="mk-pillars"><div className="mk-section-heading"><div><p className="mk-eyebrow">Temas da campanha</p><h2>{pillars.length} {pillars.length === 1 ? 'tema orienta' : 'temas orientam'} esta campanha</h2></div></div><div>{pillars.map((pillar, index) => { const item = typeof pillar === 'string' ? { name: pillar, description: '' } : pillar; return <article key={`${item.name ?? item.title}-${index}`}><span>{String(index + 1).padStart(2, '0')}</span><h3>{item.name ?? item.title ?? `Tema ${index + 1}`}</h3>{item.description ? <p>{item.description}</p> : null}</article> })}</div></section> : null}
+      {strategyNotes.length ? (
+        <section className="mk-ficha mk-strategy-disclosures">
+          <div className="mk-section-heading">
+            <div><h2>Contexto</h2></div>
+          </div>
+          <div>
+            {strategyNotes.map(([label, value]) => (
+              <details key={label}>
+                <summary><strong>{label}</strong><ChevronRight /></summary>
+                <p>{value}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
-        {strategyNotes.length ? <section className="mk-strategy-disclosures"><div className="mk-section-heading"><div><p className="mk-eyebrow">Estratégia detalhada</p><h2>Contexto para orientar as decisões</h2></div></div><div>{strategyNotes.map(([label, value], index) => <details key={label} open={index === 0}><summary><span>{String(index + 1).padStart(2, '0')}</span><strong>{label}</strong><ChevronRight /></summary><p>{value}</p></details>)}</div></section> : null}
-      </div>
-
-      {nextPosts.length ? <section className="mk-next-publications"><div className="mk-section-heading"><div><p className="mk-eyebrow">Próximas publicações</p><h2>O que vem a seguir</h2></div><button type="button" onClick={onViewPosts}>Ver todas as publicações <ArrowRight /></button></div><div>{nextPosts.map((post) => <button type="button" key={post.id} className={post.id === selectedPostId ? 'is-active' : ''} onClick={() => { onSelectPost(post.id); onViewPosts() }}><span className="mk-publication-date"><strong>{postDate(post) ? new Date(postDate(post)).getDate() : '—'}</strong><small>{postDate(post) ? new Date(postDate(post)).toLocaleDateString('pt-BR', { month: 'short' }) : 'sem data'}</small></span><span><strong>{post.title || post.pillar || 'Publicação sem título'}</strong><small>{readableTime(post)} · {post.channel || 'Canal não definido'}</small></span><span className="mk-status is-ready">{statusLabel(post.status)}</span><ChevronRight /></button>)}</div><button type="button" className="mk-calendar-shortcut" onClick={onViewCalendar}><CalendarDays /> Ver agenda no calendário <ArrowRight /></button></section> : null}
+      {nextPosts.length ? (
+        <section className="mk-ficha mk-next-publications">
+          <div className="mk-section-heading">
+            <div><h2>Próximas publicações</h2></div>
+            <button type="button" onClick={onViewPosts}>Ver todas <ArrowRight /></button>
+          </div>
+          <div>
+            {nextPosts.map((post) => (
+              <button type="button" key={post.id} className={post.id === selectedPostId ? 'is-active' : ''} onClick={() => { onSelectPost(post.id); onViewPosts() }}>
+                <span className="mk-publication-date">
+                  <strong>{postDate(post) ? new Date(postDate(post)).getDate() : '—'}</strong>
+                  <small>{postDate(post) ? new Date(postDate(post)).toLocaleDateString('pt-BR', { month: 'short' }) : 'sem data'}</small>
+                </span>
+                <span>
+                  <strong>{post.title || post.pillar || 'Publicação sem título'}</strong>
+                  <small>{readableTime(post)} · {post.channel || 'Canal não definido'}</small>
+                </span>
+                <span className="mk-status is-ready">{statusLabel(post.status)}</span>
+                <ChevronRight />
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </div>
   )
 }
@@ -488,7 +558,7 @@ function PublicationsView({ posts, selectedPostId, campaignId, brandId, creative
   return (
     <section className={`mk-posts-workspace mk-reveal ${mobileDetailOpen ? 'is-detail-open' : ''}`}>
       <div className="mk-publication-list">
-        <header><span><p className="mk-eyebrow">Publicações</p><h2>{posts.length} planejadas</h2></span><small>{filteredPosts.length} {filteredPosts.length === 1 ? 'resultado' : 'resultados'}</small></header>
+        <header><h2>{posts.length} {posts.length === 1 ? 'publicação' : 'publicações'}</h2><small>{filteredPosts.length} {filteredPosts.length === 1 ? 'resultado' : 'resultados'}</small></header>
         <div className="mk-publication-filters">
           <label><span className="visually-hidden">Buscar publicações</span><Search /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por título, canal ou tema" /></label>
           <div><label><span className="visually-hidden">Filtrar por canal</span><select value={channel} onChange={(event) => setChannel(event.target.value)}><option value="all">Todos os canais</option>{channels.map((entry) => <option key={entry}>{entry}</option>)}</select></label><label><span className="visually-hidden">Filtrar por criativos</span><select value={creative} onChange={(event) => setCreative(event.target.value)}><option value="all">Todos os criativos</option><option value="ready">Prontos</option><option value="pending">Pendentes</option></select></label></div>
@@ -518,9 +588,10 @@ export function CampaignDetailPage({ campaignId, notify }: { campaignId: string;
   const [bulkProgress, setBulkProgress] = useState<{ completed: number; total: number; round: number } | null>(null)
   const [creativeLoadingId, setCreativeLoadingId] = useState('')
   const [phase, setPhase] = useState(0)
-  const [view, setView] = useState<'overview' | 'calendar' | 'posts'>('calendar')
+  const [view, setView] = useState<'overview' | 'calendar' | 'posts'>('overview')
   const [selectedPostId, setSelectedPostId] = useState('')
   const [error, setError] = useState('')
+  const [followUpOpen, setFollowUpOpen] = useState(false)
   const timer = useRef<number | null>(null)
   const batchDialog = useRef<HTMLDialogElement>(null)
 
@@ -550,6 +621,14 @@ export function CampaignDetailPage({ campaignId, notify }: { campaignId: string;
       .finally(() => setLoading(false))
     return () => { if (timer.current) window.clearInterval(timer.current) }
   }, [campaignId])
+
+  useEffect(() => {
+    const name = campaign?.name || campaign?.title
+    document.title = name ? `${name} · Forma` : 'Campanha · Forma'
+    return () => {
+      document.title = 'Forma'
+    }
+  }, [campaign?.name, campaign?.title])
 
   const generate = async () => {
     setGenerating(true)
@@ -748,43 +827,41 @@ export function CampaignDetailPage({ campaignId, notify }: { campaignId: string;
     <div className="mk-page mk-campaign-detail">
       <Link href="/app/campaigns" className="mk-back-link"><ArrowLeft /> Campanhas</Link>
       <PageHeader
-        eyebrow={`${campaign.objective || 'Campanha'} · ${campaignStatusLabel(campaign.status, hasPlan)}`}
         title={campaign.name || campaign.title || 'Campanha'}
-        description={campaign.theme || 'Acompanhe a estratégia, a agenda e os criativos desta campanha.'}
-        actions={hasPlan ? <><Link href={`/app/studio?brand=${campaign.brandId}&campaign=${campaign.id}`} className="mk-button mk-button--secondary"><WandSparkles /><span>Abrir no Studio</span></Link><Button type="button" loading={bulkGenerating} disabled={!missingCreativeCount} onClick={() => batchDialog.current?.showModal()}><ImagePlus /><span>{missingCreativeCount ? `Gerar criativos (${missingCreativeCount})` : 'Todos os criativos estão prontos'}</span></Button></> : <Button onClick={() => void generate()} loading={generating}><Sparkles /><span>Criar plano da campanha</span></Button>}
+        description={[
+          campaignStatusLabel(campaign.status, hasPlan),
+          hasPlan && missingCreativeCount ? 'criativos pendentes' : hasPlan && existingCreativeCount ? 'criativos prontos' : null,
+          campaign.objective,
+        ].filter(Boolean).join(' · ') || undefined}
+        actions={(
+          <>
+            {!hasPlan ? (
+              <Button onClick={() => void generate()} loading={generating}><Sparkles /><span>Criar plano da campanha</span></Button>
+            ) : missingCreativeCount ? (
+              <Button type="button" loading={bulkGenerating} onClick={() => batchDialog.current?.showModal()}>
+                <ImagePlus /><span>Gerar criativos ({missingCreativeCount})</span>
+              </Button>
+            ) : null}
+          </>
+        )}
       />
       {error ? <InlineError message={error} retry={hasPlan ? load : undefined} /> : null}
-      {bulkGenerating ? <div className="mk-bulk-progress" role="status"><span><Sparkles /></span><span><strong>Gerando os criativos</strong><small>{bulkProgress ? `${bulkProgress.completed} de ${bulkProgress.total} criativos concluídos.` : 'Preparando a geração.'}</small></span></div> : null}
-
-      <CampaignLifecyclePanel
-        campaignId={campaign.id}
-        lifecycle={campaign.lifecycle}
-        notify={notify}
-        onAdvanced={(lifecycle) => setCampaign((current) => (current ? { ...current, lifecycle } : current))}
-      />
-
-      <MeasuredProfileProposal
-        campaignId={campaign.id}
-        brandId={campaign.brandId}
-        lifecycle={campaign.lifecycle}
-        notify={notify}
-      />
-
-      <CreativeTestBoardPanel
-        brandId={campaign.brandId}
-        campaignId={campaign.id}
-        notify={notify}
-      />
+      {bulkGenerating ? <div className="mk-bulk-progress" role="status"><span><ImagePlus /></span><span><strong>Gerando os criativos</strong><small>{bulkProgress ? `${bulkProgress.completed} de ${bulkProgress.total} criativos concluídos.` : 'Preparando a geração.'}</small></span></div> : null}
 
       {generating ? (
         <section className="mk-generation-state mk-reveal" aria-live="polite">
-          <div className="mk-generation-orbit" aria-hidden="true"><span /><span /><Sparkles /></div>
-          <div><p className="mk-eyebrow">Criando o plano</p><h2>{generationSteps[phase][0]}</h2><p>{generationSteps[phase][1]}</p></div>
+          <div>
+            <h2>{generationSteps[phase][0]}</h2>
+            <p>{generationSteps[phase][1]}</p>
+          </div>
           <ol>{generationSteps.map(([title], index) => <li key={title} className={index < phase ? 'is-done' : index === phase ? 'is-active' : ''}><span>{index < phase ? <Check /> : index + 1}</span>{title}</li>)}</ol>
         </section>
       ) : !hasPlan ? (
         <div className="mk-brief-review">
-          <section className="mk-brief-lead mk-reveal"><p className="mk-eyebrow">Briefing concluído</p><h2>Revise o briefing antes de criar o plano</h2><p>Confira objetivo, canais, frequência e materiais. Você poderá revisar o plano depois.</p><Button onClick={() => void generate()}><Sparkles /><span>Criar plano da campanha</span><ArrowRight /></Button></section>
+          <section className="mk-brief-lead mk-reveal">
+            <h2>Revise o briefing</h2>
+            <p>Objetivo, canais, frequência e materiais — depois, o plano.</p>
+          </section>
           <section className="mk-brief-facts mk-reveal mk-reveal--delay">
             <div><Target /><span><small>Objetivo</small><strong>{campaign.objective || 'Não informado'}</strong></span></div>
             <div><CalendarDays /><span><small>Frequência</small><strong>{campaign.frequency || 'Não informada'}</strong></span></div>
@@ -796,10 +873,21 @@ export function CampaignDetailPage({ campaignId, notify }: { campaignId: string;
         </div>
       ) : (
         <>
-          <div className="mk-plan-tabs"><Segmented idPrefix="campaign" value={view} onChange={(nextView) => setView(nextView as typeof view)} options={[{ value: 'overview', label: 'Visão geral' }, { value: 'calendar', label: 'Calendário' }, { value: 'posts', label: `Publicações (${posts.length})` }]} /><span><Clock3 /> {campaign.frequency || `${posts.length} publicações`}</span></div>
+          <div className="mk-plan-tabs">
+            <Segmented
+              idPrefix="campaign"
+              value={view}
+              onChange={(nextView) => setView(nextView as typeof view)}
+              options={[
+                { value: 'overview', label: 'Visão geral' },
+                { value: 'calendar', label: 'Calendário' },
+                { value: 'posts', label: `Publicações (${posts.length})` },
+              ]}
+            />
+          </div>
 
           <div id="campaign-overview-panel" role="tabpanel" aria-labelledby="campaign-overview-tab" hidden={view !== 'overview'}>
-            {view === 'overview' ? <OverviewView campaign={campaign} plan={plan} posts={posts} pillars={pillars} existingCreativeCount={existingCreativeCount} missingCreativeCount={missingCreativeCount} selectedPostId={selectedPostId} onSelectPost={setSelectedPostId} onViewCalendar={() => setView('calendar')} onViewPosts={() => setView('posts')} /> : null}
+            {view === 'overview' ? <OverviewView campaign={campaign} plan={plan} posts={posts} pillars={pillars} existingCreativeCount={existingCreativeCount} missingCreativeCount={missingCreativeCount} selectedPostId={selectedPostId} onSelectPost={setSelectedPostId} onViewPosts={() => setView('posts')} /> : null}
           </div>
           <div id="campaign-calendar-panel" role="tabpanel" aria-labelledby="campaign-calendar-tab" hidden={view !== 'calendar'}>
             {view === 'calendar' ? <CalendarView posts={posts} initialDate={postDate(posts.find((post) => post.id === selectedPostId) ?? preferredPost(posts) ?? posts[0]) || campaign.startDate} campaignId={campaign.id} brandId={campaign.brandId} selectedPostId={selectedPostId} creativeLoadingId={creativeLoadingId} onSelectPost={setSelectedPostId} onGenerateCreative={(postId) => void generateCreative(postId)} onCopy={(text) => void copyText(text)} /> : null}
@@ -809,6 +897,40 @@ export function CampaignDetailPage({ campaignId, notify }: { campaignId: string;
           </div>
         </>
       )}
+
+      <details
+        className="mk-advanced-fields mk-brand-disclosure"
+        onToggle={(event) => { if (event.currentTarget.open) setFollowUpOpen(true) }}
+      >
+        <summary>
+          <span>
+            <strong>Acompanhamento</strong>
+            <small>Ciclo, resultados e testes</small>
+          </span>
+          <Plus aria-hidden="true" />
+        </summary>
+        {followUpOpen ? (
+          <div className="mk-brand-disclosure__content">
+            <CampaignLifecyclePanel
+              campaignId={campaign.id}
+              lifecycle={campaign.lifecycle}
+              notify={notify}
+              onAdvanced={(lifecycle) => setCampaign((current) => (current ? { ...current, lifecycle } : current))}
+            />
+            <MeasuredProfileProposal
+              campaignId={campaign.id}
+              brandId={campaign.brandId}
+              lifecycle={campaign.lifecycle}
+              notify={notify}
+            />
+            <CreativeTestBoardPanel
+              brandId={campaign.brandId}
+              campaignId={campaign.id}
+              notify={notify}
+            />
+          </div>
+        ) : null}
+      </details>
       <dialog ref={batchDialog} className="mk-batch-dialog" aria-labelledby="mk-batch-title" aria-describedby="mk-batch-description" onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}>
         <div>
           <header><span><small>Criativos da campanha</small><strong id="mk-batch-title">Gerar todos os criativos?</strong></span><button type="button" aria-label="Fechar" onClick={() => batchDialog.current?.close()}><X /></button></header>

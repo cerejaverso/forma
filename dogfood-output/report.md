@@ -1,175 +1,160 @@
-# Dogfood Report: Forma
+# Dogfood Report: Forma — Campaign Detail
 
 | Field | Value |
 |-------|-------|
-| **Date** | 2026-08-16 |
-| **App URL** | http://localhost:5173 |
-| **Session** | localhost-5173 |
-| **Scope** | Full app — account creation through brand research, content studio, campaigns, library, Image Studio |
+| **Date** | 2026-08-17 |
+| **App URL** | http://localhost:5173/app/campaigns/9dbcdd40-fd67-47c6-8456-8413a28fe512 |
+| **Session** | forma-campaign-detail |
+| **Scope** | Campaign detail page (`/app/campaigns/:id`) after login as glauber@glauber.com |
 
 ## Summary
 
 | Severity | Count |
 |----------|-------|
 | Critical | 0 |
-| High | 2 |
-| Medium | 5 |
-| Low | 1 |
-| **Total** | **8** |
+| High | 0 |
+| Medium | 4 |
+| Low | 3 |
+| **Total found** | **7** |
+| **Addressed in polish** | **7** |
+
+A página abria no calendário, com um segundo herói ameixa, grade de métricas e temas numerados. Depois do polish, a landing é **Visão geral**: o norte é a ideia da campanha no papel creme, os fatos viraram uma linha editorial, e o calendário/publicações continuam no mesmo lugar.
+
+Evidência depois: [overview-after](screenshots/overview-after.png) · [mobile](screenshots/overview-mobile.png) · [calendário](screenshots/calendar-after.png)
 
 ## Issues
 
-### ISSUE-001: Placeholder de senha parece senha já preenchida
+### ISSUE-001: Visão geral abre como segundo herói ameixa + grade de métricas
 
 | Field | Value |
 |-------|-------|
 | **Severity** | medium |
-| **Category** | ux / visual |
-| **URL** | http://localhost:5173/login e http://localhost:5173/register |
+| **Category** | visual |
+| **URL** | http://localhost:5173/app/campaigns/9dbcdd40-fd67-47c6-8456-8413a28fe512 |
 | **Repro Video** | N/A |
 
 **Description**
 
-O campo de senha usa `••••••••` como placeholder. Em repouso, o campo parece já ter uma senha digitada, o que convida a clicar em “Mostrar senha” ou a tentar entrar com um valor vazio. Esperado: placeholder textual (ex. “Mínimo 8 caracteres”) ou campo visualmente vazio.
-
-![Campo de senha no login](screenshots/initial.png)
-
----
-
-### ISSUE-002: Validação nativa do formulário aparece em inglês
-
-| Field | Value |
-|-------|-------|
-| **Severity** | medium |
-| **Category** | content / ux |
-| **URL** | http://localhost:5173/register |
-| **Repro Video** | N/A |
-
-**Description**
-
-A UI está em português, mas o tooltip nativo do browser ao enviar campos vazios é “Please fill out this field.” Esperado: mensagens de validação em português, no mesmo vocabulário da página.
-
-![Tooltip em inglês](screenshots/register-empty-submit.png)
-
----
-
-### ISSUE-003: Senha curta passa no cliente e o erro do servidor é genérico
-
-| Field | Value |
-|-------|-------|
-| **Severity** | medium |
-| **Category** | ux / functional |
-| **URL** | http://localhost:5173/register |
-| **Repro Video** | N/A |
-
-**Description**
-
-O texto de ajuda diz “Use pelo menos 8 caracteres”, mas o formulário envia uma senha de 3 caracteres. O servidor rejeita com o alerta “Revise os dados enviados.”, sem apontar o campo nem repetir a regra de 8 caracteres. Esperado: `minlength` no cliente e mensagem específica no campo de senha.
+A aba Visão geral competia com o título da campanha: um bloco ameixa de tela cheia (ideia + estratégia) e uma ficha de 5 células iguais (período, frequência, canais, publicações, criativos). Lia como dashboard de métricas, não como norte editorial no papel creme.
 
 **Repro Steps**
 
-1. Abrir `/register` e preencher nome e e-mail válidos, senha `abc`.
-2. Clicar em “Criar meu espaço”.
-3. **Observe:** o botão entra em loading e volta com alerta genérico.
+1. Entrar na campanha e abrir **Visão geral**.
+   ![Overview before](screenshots/overview.png)
 
-![Erro genérico após senha curta](screenshots/issue-003-short-password.png)
+**Status:** corrigido. A ideia é um título editorial no papel; os fatos viraram uma linha (`29 de jul. — 18 de ago. · 3 publicações por semana · …`).
+![Overview after](screenshots/overview-after.png)
 
 ---
 
-### ISSUE-004: Seletor de marca fica em “processando contexto” depois da pesquisa pronta
+### ISSUE-002: Temas da campanha numerados 1–6
 
 | Field | Value |
 |-------|-------|
 | **Severity** | medium |
-| **Category** | functional / ux |
-| **URL** | http://localhost:5173/app/campaigns/new |
+| **Category** | visual |
+| **URL** | http://localhost:5173/app/campaigns/9dbcdd40-fd67-47c6-8456-8413a28fe512 |
 | **Repro Video** | N/A |
 
 **Description**
 
-Enquanto a pesquisa de Aurora Café rodava, o seletor da campanha mostrava “Aurora Café · processando contexto”. Quando a pesquisa terminou, o header passou a “PRONTO PARA REVISAR” e o toast pediu revisão — mas o dropdown da campanha continuou em “processando contexto”. Esperado: o status do contexto atualiza no seletor no mesmo instante do toast.
+Os seis temas apareciam em grade com índices 1–6 em mono violeta. A sequência não é um ritual que o fundador precise seguir nessa ordem; o número era decoração (banido no craft floor).
 
-![Header pronto vs dropdown ainda processando](screenshots/issue-004-research-toast.png)
+**Repro Steps**
+
+1. Rolar a visão geral até **Temas da campanha**.
+   ![Themes before](screenshots/overview-mid.png)
+
+**Status:** corrigido. Os temas são uma lista em duas colunas, sem índice.
 
 ---
 
-### ISSUE-005: Relatório de pesquisa inclui fontes irrelevantes
+### ISSUE-003: Landing no calendário esconde o norte
 
 | Field | Value |
 |-------|-------|
 | **Severity** | medium |
-| **Category** | functional |
-| **URL** | http://localhost:5173/app/brands/92b16031-7046-4bb9-af8d-4950b47ee2eb/research |
+| **Category** | ux |
+| **URL** | http://localhost:5173/app/campaigns/9dbcdd40-fd67-47c6-8456-8413a28fe512 |
 | **Repro Video** | N/A |
 
 **Description**
 
-A pesquisa sem site oficial (só nome + descrição) devolveu 40 fontes. Várias não têm relação com a marca: `dockets.alexandriava.gov`, `iesphx.org`, `derecho.com`, `mail.anpof.org`, `api-grecianhotels.codeehut.com`, `usemlcloset.com.br`. O relatório até avisa conflito Mogi das Cruzes vs São Paulo, mas a aba Fontes mistura lixo com evidência. Esperado: filtrar fontes sem overlap com a semente.
+A página abria em **Calendário**. O fundador via “teste” + grade de agosto sem a ideia da campanha. O trabalho começa pelo norte, depois a agenda.
 
-![Aba Fontes](screenshots/issue-005-noisy-sources.png)
+**Repro Steps**
+
+1. Abrir o URL da campanha autenticado.
+   ![Calendar landing](screenshots/initial.png)
+
+**Status:** corrigido. A aba inicial é **Visão geral**.
 
 ---
 
-### ISSUE-006: Personas não nascem após aprovar a pesquisa, e o empty state mente
+### ISSUE-004: Estratégia repetida no herói e em Contexto → Conversão
+
+| Field | Value |
+|-------|-------|
+| **Severity** | medium |
+| **Category** | content |
+| **URL** | http://localhost:5173/app/campaigns/9dbcdd40-fd67-47c6-8456-8413a28fe512 |
+| **Repro Video** | N/A |
+
+**Description**
+
+O parágrafo de conversão aparecia no bloco ameixa e de novo no primeiro (ou segundo) item de Contexto, com o mesmo texto.
+
+**Status:** corrigido. Contexto omite Conversão quando o texto é o mesmo da estratégia.
+
+---
+
+### ISSUE-005: Hover das próximas publicações desloca a linha
 
 | Field | Value |
 |-------|-------|
 | **Severity** | low |
-| **Category** | ux / content |
-| **URL** | http://localhost:5173/app/brands/92b16031-7046-4bb9-af8d-4950b47ee2eb/edit#conteudo |
+| **Category** | visual |
+| **URL** | http://localhost:5173/app/campaigns/9dbcdd40-fd67-47c6-8456-8413a28fe512 |
 | **Repro Video** | N/A |
 
 **Description**
 
-Aprovar a pesquisa leva ao Estúdio de conteúdo com “Contexto aprovado”, mas nenhuma persona é criada. O empty state ainda diz “Rode e aprove a pesquisa”, o que já aconteceu. Esperado: copy que aponte “Sugerir da pesquisa”, ou gerar personas no approve.
+`translateX(6px)` no hover das linhas de publicação. O mesmo padrão já tinha sido rejeitado na lista de campanhas (clipping / “linha quebrada”).
 
-![Personas vazias após approve](screenshots/issue-006-personas-empty.png)
+**Status:** corrigido. Hover só aquece o fundo; a seta anda 3px.
 
 ---
 
-### ISSUE-007: “Sugerir da pesquisa” explode um erro de schema na UI
+### ISSUE-006: Inspetor do calendário com cabeçalho papel-quente em cima da ficha branca
 
 | Field | Value |
 |-------|-------|
-| **Severity** | high |
-| **Category** | functional / content |
-| **URL** | http://localhost:5173/app/brands/92b16031-7046-4bb9-af8d-4950b47ee2eb/edit#conteudo |
+| **Severity** | low |
+| **Category** | visual |
+| **URL** | http://localhost:5173/app/campaigns/9dbcdd40-fd67-47c6-8456-8413a28fe512 |
 | **Repro Video** | N/A |
 
 **Description**
 
-Clicar em “Sugerir da pesquisa” com o contexto já aprovado falha e mostra o texto interno **“Claim supported exige evidenceNote.”** em vermelho. Nenhuma persona é criada. Esperado: personas geradas, ou uma mensagem humana (“Não deu para montar personas agora. Tente de novo.”) sem jargão de schema.
+O painel da publicação usava fundo `paper-warm` no header sobre um card branco, sem sombra de ficha. A data do dia ficava com cinza/violeta frouxo em superfície colorida.
 
-**Repro Steps**
-
-1. Criar marca, concluir e aprovar a pesquisa.
-2. No Estúdio de conteúdo, clicar “Sugerir da pesquisa”.
-3. **Observe:** alerta técnico; lista continua vazia.
-
-![Erro de schema na UI](screenshots/issue-007-persona-schema-error.png)
+**Status:** corrigido. Header branco, data em mono, ficha com sombra.
+![Calendar after](screenshots/calendar-after.png)
 
 ---
 
-### ISSUE-008: Toast “Revisar agora” abandona o wizard de campanha sem salvar
+### ISSUE-007: Acompanhamento colado no fim, sem respiro
 
 | Field | Value |
 |-------|-------|
-| **Severity** | high |
-| **Category** | functional / ux |
-| **URL** | http://localhost:5173/app/campaigns/new → research |
+| **Severity** | low |
+| **Category** | ux |
+| **URL** | http://localhost:5173/app/campaigns/9dbcdd40-fd67-47c6-8456-8413a28fe512 |
 | **Repro Video** | N/A |
 
 **Description**
 
-O wizard de campanha promete “Suas escolhas ficam salvas enquanto você avança e revisa.” Preenchi nome, objetivo, tema e oferta na etapa Norte, sem clicar Continuar. O toast da pesquisa pronta com “Revisar agora” navega para o relatório e descarta o rascunho: `/app/campaigns` volta ao empty state. Esperado: persistir rascunho no Continuar *e* ao sair, ou confirmar antes de abandonar o formulário.
+O disclosure **Acompanhamento** (ciclo, testes) aparecia imediatamente após as próximas publicações, como mais um bloco do plano. É ferramenta avançada e precisa de separação.
 
-**Repro Steps**
+**Status:** corrigido. Há margem e uma linha acima do disclosure.
 
-1. Com pesquisa ainda rodando, abrir Nova campanha e preencher a etapa Norte.
-2. Quando o toast aparecer, clicar “Revisar agora”.
-3. Voltar a Campanhas.
-4. **Observe:** lista vazia; “Inverno sem pressa” não existe.
-
-![Campanhas vazias após abandonar o wizard](screenshots/issue-008-campaign-draft-lost.png)
-
----

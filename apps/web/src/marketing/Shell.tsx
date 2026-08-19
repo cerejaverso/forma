@@ -3,19 +3,17 @@ import {
   ChevronDown,
   Home,
   Images,
-  LoaderCircle,
   LogOut,
   Megaphone,
-  Palette,
   Plus,
   Shapes,
   Shield,
-  Sparkles,
   WandSparkles,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useActiveBrand } from './activeBrand'
-import { Link } from './routes'
+import { NavLink, useLocation } from 'react-router'
+import { BrandScopeSwitcher } from './BrandScopeSwitcher'
+import { Link, workspaceOutletKey } from './routes'
 import type { User } from './types'
 
 const navItems = [
@@ -25,29 +23,13 @@ const navItems = [
   { href: '/app/campaigns', label: 'Campanhas', icon: Megaphone },
 ]
 
-function isActive(pathname: string, href: string, exact?: boolean) {
-  return exact ? pathname === href : pathname.startsWith(href)
-}
-
-export function AppShell({ pathname, user, children, onLogout }: {
-  pathname: string
+export function AppShell({ user, children, onLogout }: {
   user: User
   children: ReactNode
   onLogout: () => void
 }) {
-  const activeBrand = useActiveBrand()
+  const { pathname } = useLocation()
   const initials = (user.name || user.email).split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
-  const researchBusy = activeBrand?.researchStatus === 'running'
-  const researchReady = activeBrand?.researchStatus === 'ready' && activeBrand.researchReviewStatus !== 'approved'
-  const researchTone = researchBusy ? 'running' : researchReady ? 'ready' : activeBrand?.researchReviewStatus === 'approved' ? 'approved' : null
-  const researchHref = activeBrand ? `/app/brands/${activeBrand.id}/research` : '/app/brands'
-  const researchHint = researchBusy
-    ? 'Processando contexto'
-    : researchReady
-      ? 'Pronto para revisar'
-      : researchTone === 'approved'
-        ? 'Contexto aprovado'
-        : 'A marca ativa acompanha campanhas e criativos'
 
   return (
     <div className="mk-app-shell">
@@ -60,25 +42,36 @@ export function AppShell({ pathname, user, children, onLogout }: {
         <nav className="mk-sidebar__nav" aria-label="Principal">
           <p className="mk-nav-label">Trabalho</p>
           {navItems.map(({ href, label, icon: Icon, exact }) => (
-            <Link key={href} href={href} className={`mk-nav-item ${isActive(pathname, href, exact) ? 'is-active' : ''}`}>
+            <NavLink
+              key={href}
+              to={href}
+              end={exact}
+              className={({ isActive }) => `mk-nav-item ${isActive ? 'is-active' : ''}`}
+            >
               <Icon aria-hidden="true" />
               <span>{label}</span>
-            </Link>
+            </NavLink>
           ))}
           <div className="mk-sidebar__rule" />
-          <Link href="/app/studio" className={`mk-nav-item mk-nav-item--studio ${pathname.startsWith('/app/studio') ? 'is-active' : ''}`}>
+          <NavLink
+            to="/app/studio"
+            className={({ isActive }) => `mk-nav-item mk-nav-item--studio ${isActive ? 'is-active' : ''}`}
+          >
             <WandSparkles aria-hidden="true" />
             <span>Image Studio</span>
             <small>beta</small>
-          </Link>
+          </NavLink>
           {user.role === 'admin' ? (
             <>
               <div className="mk-sidebar__rule" />
               <p className="mk-nav-label">Operação</p>
-              <Link href="/admin" className={`mk-nav-item ${pathname.startsWith('/admin') ? 'is-active' : ''}`}>
+              <NavLink
+                to="/admin"
+                className={({ isActive }) => `mk-nav-item ${isActive ? 'is-active' : ''}`}
+              >
                 <Shield aria-hidden="true" />
                 <span>Admin</span>
-              </Link>
+              </NavLink>
             </>
           ) : null}
         </nav>
@@ -98,24 +91,7 @@ export function AppShell({ pathname, user, children, onLogout }: {
             <img src="/forma-mark.svg" alt="" /><strong>forma</strong>
           </Link>
 
-          <Link
-            href={researchHref}
-            className={`mk-brand-context ${activeBrand ? 'has-brand' : ''}${researchTone ? ` is-${researchTone}` : ''}`}
-            title={researchHint}
-          >
-            <span className="mk-brand-context__signal">
-              {researchBusy
-                ? <LoaderCircle className="mk-spin" aria-hidden="true" />
-                : <Palette aria-hidden="true" />}
-            </span>
-            <span>
-              <small>{researchBusy || researchReady ? researchHint : 'Contexto de marca'}</small>
-              <strong>{activeBrand?.name || 'Escolha uma marca'}</strong>
-            </span>
-            {researchBusy || researchReady
-              ? <span className="mk-brand-context__pulse" aria-hidden="true" />
-              : <Sparkles className="mk-brand-context__spark" aria-hidden="true" />}
-          </Link>
+          <BrandScopeSwitcher />
 
           <details className="mk-create-menu">
             <summary className="mk-button mk-button--primary"><Plus aria-hidden="true" /><span>Criar</span><ChevronDown aria-hidden="true" /></summary>
@@ -132,13 +108,18 @@ export function AppShell({ pathname, user, children, onLogout }: {
           </details>
         </header>
 
-        <main className="mk-main" key={pathname}>{children}</main>
+        <main className="mk-main" key={workspaceOutletKey(pathname)}>{children}</main>
 
         <nav className="mk-mobile-nav" aria-label="Principal">
           {navItems.map(({ href, label, icon: Icon, exact }) => (
-            <Link key={href} href={href} className={isActive(pathname, href, exact) ? 'is-active' : ''}>
+            <NavLink
+              key={href}
+              to={href}
+              end={exact}
+              className={({ isActive }) => isActive ? 'is-active' : ''}
+            >
               <Icon aria-hidden="true" /><span>{label}</span>
-            </Link>
+            </NavLink>
           ))}
         </nav>
       </div>

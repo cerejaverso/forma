@@ -31,7 +31,6 @@ import {
 import {
   ArrowLeft,
   BoxSelect,
-  CalendarRange,
   Check,
   ChevronDown,
   CircleHelp,
@@ -498,6 +497,15 @@ function StudioCanvas({
     zoomOut,
   } = useReactFlow<StudioNode, StudioEdge>()
   const { zoom } = useViewport()
+
+  useEffect(() => {
+    document.title = activeBrandName
+      ? `Image Studio · ${activeBrandName} · Forma`
+      : 'Image Studio · Forma'
+    return () => {
+      document.title = 'Forma'
+    }
+  }, [activeBrandName])
 
   useEffect(() => {
     nodesRef.current = nodes
@@ -1356,7 +1364,7 @@ function StudioCanvas({
                       origin: 'generated',
                       width: result.width,
                       height: result.height,
-                      generationLabel: result.engine === 'preview' ? 'AI preview' : IMAGE_MODEL,
+                      generationLabel: result.engine === 'preview' ? 'Prévia local' : IMAGE_MODEL,
                       generationControls: cloneGenerationControls(controlsSnapshot),
                     },
                   }
@@ -1365,7 +1373,7 @@ function StudioCanvas({
         )
         notify(
           result.engine === 'preview'
-            ? 'Preview gerado. Configure o endpoint para usar GPT Image 2.'
+            ? 'Prévia gerada neste ambiente.'
             : 'Imagem gerada com GPT Image 2.',
           'success',
         )
@@ -1948,41 +1956,23 @@ function StudioCanvas({
                 </div>
               </div>
               <span className="top-bar__divider" />
-              <button className="project-title" type="button" aria-label="Renomear projeto">
+              <span className="project-title">
                 {activeBrandName ? `Criativo · ${activeBrandName}` : 'Estudo sem título'}
-                <ChevronDown aria-hidden="true" size={14} />
-              </button>
+              </span>
               <div className="top-bar__actions">
-                {activeCampaignId && onExit ? (
-                  <button
-                    className="campaign-manage-button"
-                    type="button"
-                    onClick={onExit}
-                  >
-                    <CalendarRange aria-hidden="true" size={15} />
-                    <span>Gerenciar campanha</span>
-                  </button>
-                ) : null}
-                <span className="prototype-status">
-                  <span /> Protótipo
-                </span>
                 <Popover.Root>
                   <Popover.Trigger className="model-trigger">
                     <Sparkles aria-hidden="true" size={15} />
-                    Agente de imagem
+                    {imageGenerationAdapter.id === 'preview' ? 'Prévia local' : 'GPT Image 2'}
                     <ChevronDown aria-hidden="true" size={13} />
                   </Popover.Trigger>
                   <Popover.Portal>
                     <Popover.Positioner align="end" sideOffset={12}>
                       <Popover.Popup className="model-popover floating-interface">
-                        <div className="model-popover__eyebrow">Motor de geração</div>
                         <strong>
                           {imageGenerationAdapter.id === 'preview' ? 'Prévia local' : 'GPT Image 2'}
                         </strong>
-                        <p>
-                          O endpoint Hono recompõe o prompt e chama <code>{IMAGE_MODEL}</code>.
-                          A chave da OpenAI fica somente no servidor.
-                        </p>
+                        <p>Motor ativo para as imagens deste canvas.</p>
                         <div
                           className={`model-option ${imageGenerationAdapter.id === 'preview' ? 'is-active' : 'is-disabled'}`}
                         >
@@ -1994,7 +1984,7 @@ function StudioCanvas({
                             <small>
                               {imageGenerationAdapter.id === 'preview'
                                 ? 'Ativo neste ambiente'
-                                : 'Ative com VITE_IMAGE_API_ENDPOINT=preview'}
+                                : 'Indisponível neste ambiente'}
                             </small>
                           </span>
                         </div>
@@ -2009,8 +1999,8 @@ function StudioCanvas({
                             <strong>GPT Image 2</strong>
                             <small>
                               {imageGenerationAdapter.id === 'openai-server'
-                                ? 'Endpoint Hono conectado'
-                                : 'Endpoint desativado'}
+                                ? 'Conectado'
+                                : 'Não conectado'}
                             </small>
                           </span>
                         </div>
@@ -2134,7 +2124,7 @@ function StudioCanvas({
           {!hasNodes ? (
             <section className="canvas-empty-state floating-interface" aria-label="Canvas vazio">
               <span className="canvas-empty-state__icon" aria-hidden="true">
-                <Sparkles size={20} strokeWidth={1.7} />
+                <WandSparkles size={20} strokeWidth={1.7} />
               </span>
               <strong>Novo estudo visual</strong>
               <p>Arraste imagens para o canvas ou comece com um prompt.</p>
@@ -2249,7 +2239,6 @@ function StudioCanvas({
                     )
                   })}
                 </div>
-                <footer>Novas ações podem ser registradas aqui sem mudar o canvas.</footer>
               </section>
             </div>
           ) : null}

@@ -23,7 +23,7 @@ import {
   type FormEvent,
 } from 'react'
 import { ApiError, marketingApi, toMessage, type ApiErrorDetail } from '../api'
-import { readActiveBrand, setActiveBrand } from '../activeBrand'
+import { isAllBrandsScope, readActiveBrand, setActiveBrand } from '../activeBrand'
 import { subscribeBrandResearch } from '../brandResearchMonitor'
 import { clearCampaignWizardDraft, readCampaignWizardDraft, writeCampaignWizardDraft } from '../campaignWizardDraft'
 import { ACCEPTED_IMAGE_TYPES, prepareAsset } from '../files'
@@ -152,6 +152,8 @@ function detailsFromZodIssues(issues: Array<{ path: PropertyKey[]; message: stri
 export function CampaignEditorPage({ notify }: { notify: Notify }) {
   const queryBrand = new URLSearchParams(location.search).get('brand') ?? ''
   const restoredDraft = readCampaignWizardDraft()
+  const scopedBrand = readActiveBrand()
+  const scopedBrandId = scopedBrand && !isAllBrandsScope(scopedBrand) ? scopedBrand.id : ''
   const [brands, setBrands] = useState<Brand[]>([])
   const [assets, setAssets] = useState<Asset[]>([])
   const [loading, setLoading] = useState(true)
@@ -172,7 +174,7 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
   const productInputId = useId()
   const referenceInputId = useId()
   const [form, setForm] = useState<CampaignInput>(() => ({
-    brandId: queryBrand || restoredDraft?.form.brandId || '',
+    brandId: queryBrand || restoredDraft?.form.brandId || scopedBrandId || '',
     name: restoredDraft?.form.name ?? '',
     objective: restoredDraft?.form.objective || 'Conversão',
     theme: restoredDraft?.form.theme ?? '',
@@ -274,12 +276,14 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
     const active = brands.find((brand) => brand.id === form.brandId)
     if (active) {
       const current = readActiveBrand()
-      setActiveBrand({
-        id: active.id,
-        name: active.name,
-        researchStatus: active.research?.status ?? current?.researchStatus,
-        researchReviewStatus: active.research?.reviewStatus ?? current?.researchReviewStatus,
-      })
+      if (!isAllBrandsScope(current)) {
+        setActiveBrand({
+          id: active.id,
+          name: active.name,
+          researchStatus: active.research?.status ?? current?.researchStatus,
+          researchReviewStatus: active.research?.reviewStatus ?? current?.researchReviewStatus,
+        })
+      }
     }
     marketingApi.assets(form.brandId)
       .then((loaded) => { if (!cancelled) setAssets(loaded) })
@@ -310,6 +314,13 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
     const invalid = stepPanel.current.querySelector<HTMLElement>('.mk-field--invalid, .mk-resource-notes label.is-invalid')
     invalid?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   }, [fieldErrors, step])
+
+  useEffect(() => {
+    document.title = 'Nova campanha · Forma'
+    return () => {
+      document.title = 'Forma'
+    }
+  }, [])
 
   const selectedAssets = useMemo(() => new Set(form.assetIds ?? []), [form.assetIds])
   const selectedAssetList = useMemo(() => assets.filter((asset) => selectedAssets.has(asset.id)), [assets, selectedAssets])
@@ -465,14 +476,26 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
   }
 
   if (loading) return <div className="mk-page"><Skeleton rows={8} /></div>
-  if (!brands.length) return <div className="mk-page"><PageHeader eyebrow="Antes do plano" title="A campanha precisa de uma marca" description="O contexto de marca orienta voz, público, visual e canais." /><EmptyState icon={Megaphone} title="Crie o contexto primeiro" description="Leva poucos minutos e evita que o plano comece genérico." action={{ href: '/app/brands/new', label: 'Criar marca' }} /></div>
+  if (!brands.length) return (
+    <div className="mk-page">
+      <PageHeader
+        title="A campanha precisa de uma marca"
+        description="Voz, público e visual vêm do contexto da marca."
+      />
+      <EmptyState
+        icon={Megaphone}
+        title="Crie a primeira marca"
+        description="Leva poucos minutos e evita um plano genérico."
+        action={{ href: '/app/brands/new', label: 'Criar primeira marca' }}
+      />
+    </div>
+  )
 
   return (
     <form className="mk-page mk-wizard" onSubmit={submit} noValidate>
       <PageHeader
-        eyebrow="Novo plano"
-        title="Uma boa campanha começa por quatro decisões."
-        description="Construa o briefing em etapas curtas. Suas escolhas ficam salvas enquanto você avança e revisa."
+        title="Nova campanha"
+        description="Quatro decisões: intenção, canais, ativos e direção."
       />
 
       <nav className="mk-wizard-stepper" aria-label="Etapas da nova campanha">
@@ -499,7 +522,7 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
                   aria-current={index === step ? 'step' : undefined}
                   aria-label={`${index + 1}. ${item.label}${complete ? ', concluída' : index === step ? ', etapa atual' : ''}`}
                 >
-                  <span>{complete ? <Check aria-hidden="true" /> : String(index + 1).padStart(2, '0')}</span>
+                  <span>{complete ? <Check aria-hidden="true" /> : index + 1}</span>
                   <span><strong>{item.label}</strong><small>{item.description}</small></span>
                 </button>
               </li>
@@ -513,9 +536,8 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
       {step === 0 ? (
         <section ref={stepPanel} tabIndex={-1} className="mk-wizard-panel mk-reveal" aria-labelledby="wizard-step-1-title">
           <div className="mk-wizard-panel__heading">
-            <p className="mk-eyebrow">01 · Norte</p>
             <h2 id="wizard-step-1-title">O que precisa mover as pessoas?</h2>
-            <p>Defina a intenção e a narrativa. É este recorte que mantém estratégia, copy e imagens falando a mesma língua.</p>
+            <p>Defina a intenção e a narrativa. Estratégia, copy e imagens falam a mesma língua.</p>
           </div>
           <div className="mk-wizard-fields">
             <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
@@ -566,9 +588,8 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
       {step === 1 ? (
         <section ref={stepPanel} tabIndex={-1} className="mk-wizard-panel mk-reveal" aria-labelledby="wizard-step-2-title">
           <div className="mk-wizard-panel__heading">
-            <p className="mk-eyebrow">02 · Canais & agenda</p>
             <h2 id="wizard-step-2-title">Onde a campanha encontra o público?</h2>
-            <p>Escolha os canais e o ritmo. Depois, o agente desdobra formatos e horários como hipóteses para cada rede.</p>
+            <p>Escolha os canais e o ritmo. O plano sugere formatos e horários como hipóteses para cada rede.</p>
           </div>
           <div className="mk-wizard-fields">
             <Field label="Canais" required error={fieldErrors.channels}>
@@ -599,9 +620,8 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
       {step === 2 ? (
         <section ref={stepPanel} tabIndex={-1} className="mk-wizard-panel mk-reveal" aria-labelledby="wizard-step-3-title">
           <div className="mk-wizard-panel__heading">
-            <p className="mk-eyebrow">03 · Ativos</p>
             <h2 id="wizard-step-3-title">Separe o que aparece do que inspira.</h2>
-            <p>Cada grupo tem uma função clara no briefing. Tudo que entrar por aqui também fica disponível na biblioteca da marca.</p>
+            <p>Cada grupo tem uma função no briefing. O que entrar aqui também fica na biblioteca da marca.</p>
           </div>
 
           <div className="mk-upload-lanes">
@@ -691,7 +711,7 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
 
           {selectedAssetList.length ? (
             <div className="mk-resource-notes">
-              <div><strong>Instruções por imagem</strong><small>Conte ao agente o papel de cada produto ou referência. Essas notas valem somente para esta campanha.</small></div>
+              <div><strong>Instruções por imagem</strong><small>Diga o papel de cada produto ou referência nesta campanha.</small></div>
               <div>
                 {selectedAssetList.map((asset) => {
                   const assetSource = source(asset)
@@ -719,24 +739,24 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
             </div>
           ) : null}
 
-          <div className="mk-wizard-studio-cta">
-            <span><WandSparkles aria-hidden="true" /><span><strong>Precisa criar ou ajustar um ativo?</strong><small>Monte uma composição no canvas e salve de volta na biblioteca.</small></span></span>
-            <Link href={`/app/studio?brand=${form.brandId}`} target="_blank" rel="noreferrer" className="mk-button mk-button--secondary"><span>Abrir Studio em nova aba</span><ArrowRight /></Link>
-          </div>
+          <p className="mk-wizard-studio-cta">
+            <Link href={`/app/studio?brand=${form.brandId}`} className="mk-button mk-button--quiet">
+              <WandSparkles aria-hidden="true" /><span>Image Studio</span>
+            </Link>
+          </p>
         </section>
       ) : null}
 
       {step === 3 ? (
         <section ref={stepPanel} tabIndex={-1} className="mk-wizard-panel mk-reveal" aria-labelledby="wizard-step-4-title">
           <div className="mk-wizard-panel__heading">
-            <p className="mk-eyebrow">04 · Direção & revisão</p>
             <h2 id="wizard-step-4-title">Dê a nuance. Depois, confira o todo.</h2>
-            <p>Registre o que uma estratégia genérica não saberia e revise as decisões antes de preparar o briefing.</p>
+            <p>O que um plano genérico não saberia — e a conferência antes de salvar o briefing.</p>
           </div>
           <div className="mk-wizard-fields">
             <Field
-              label="Anotações para o agente"
-              hint="Inclua restrições, referências culturais, detalhes visuais e escolhas de linguagem."
+              label="Anotações da campanha"
+              hint="Restrições, referências culturais, detalhes visuais e escolhas de linguagem."
               error={fieldErrors.notes}
             >
               <Textarea
@@ -783,18 +803,15 @@ export function CampaignEditorPage({ notify }: { notify: Notify }) {
               </div>
             ) : null}
           </div>
-
-          <div className="mk-wizard-ready"><Sparkles aria-hidden="true" /><span><strong>O briefing está pronto para ganhar estratégia.</strong><small>Na próxima tela, você ainda revisa tudo antes de gerar o plano completo.</small></span></div>
         </section>
       ) : null}
 
       <footer className="mk-wizard-footer" aria-label="Navegação do formulário">
-        <span><small>Etapa {step + 1} de {steps.length}</small><strong>{steps[step].label}</strong></span>
         <div>
           {step > 0 ? <Button type="button" variant="quiet" onClick={() => { clearFormFeedback(); setStep((current) => current - 1) }}><ArrowLeft /><span>Voltar</span></Button> : null}
           {step < steps.length - 1
             ? <Button type="button" onClick={continueWizard}><span>Continuar</span><ArrowRight /></Button>
-            : <Button type="submit" loading={saving}><Sparkles /><span>Salvar briefing</span><ArrowRight /></Button>}
+            : <Button type="submit" loading={saving}><span>Salvar briefing</span><ArrowRight /></Button>}
         </div>
       </footer>
     </form>

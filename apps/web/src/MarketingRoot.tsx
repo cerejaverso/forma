@@ -1,33 +1,95 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { Navigate, Outlet, useLocation, useParams, useSearchParams } from 'react-router'
 import { ApiError, marketingApi } from './marketing/api'
-import { clearActiveBrand, useActiveBrand } from './marketing/activeBrand'
+import { clearActiveBrand, concreteBrandId, useActiveBrand } from './marketing/activeBrand'
 import { subscribeBrandResearch, syncBrandResearchWatches } from './marketing/brandResearchMonitor'
-import { navigate, usePathname } from './marketing/routes'
+import { navigate } from './marketing/routes'
 import { AppShell } from './marketing/Shell'
 import type { User } from './marketing/types'
-import { ToastRegion, useAutoDismiss, type Notice, type Notify, type NotifyOptions } from './marketing/ui'
+import { Skeleton, ToastRegion, useAutoDismiss, type Notice, type Notify, type NotifyOptions } from './marketing/ui'
 import { AuthPage } from './marketing/pages/AuthPage'
-import { AdminPage } from './marketing/pages/AdminPage'
-import { BrandEditorPage } from './marketing/pages/BrandEditorPage'
-import { BrandHubPage } from './marketing/pages/BrandHubPage'
-import { BrandSettingsPage } from './marketing/pages/BrandSettingsPage'
-import { BrandsPage } from './marketing/pages/BrandsPage'
-import { CampaignDetailPage } from './marketing/pages/CampaignDetailPage'
-import { CampaignEditorPage } from './marketing/pages/CampaignEditorPage'
-import { CampaignsPage } from './marketing/pages/CampaignsPage'
-import { DashboardPage } from './marketing/pages/DashboardPage'
-import { LibraryPage } from './marketing/pages/LibraryPage'
-import { MetaOAuthCallbackPage } from './marketing/pages/MetaOAuthCallbackPage'
+import { AssetPreviewProvider } from './marketing/AssetPreview'
 
 const StudioApp = lazy(() => import('./App'))
+const AdminPage = lazy(() => import('./marketing/pages/AdminPage').then((module) => ({ default: module.AdminPage })))
+const BrandEditorPage = lazy(() => import('./marketing/pages/BrandEditorPage').then((module) => ({ default: module.BrandEditorPage })))
+const BrandHubPage = lazy(() => import('./marketing/pages/BrandHubPage').then((module) => ({ default: module.BrandHubPage })))
+const BrandSettingsPage = lazy(() => import('./marketing/pages/BrandSettingsPage').then((module) => ({ default: module.BrandSettingsPage })))
+const BrandsPage = lazy(() => import('./marketing/pages/BrandsPage').then((module) => ({ default: module.BrandsPage })))
+const CampaignDetailPage = lazy(() => import('./marketing/pages/CampaignDetailPage').then((module) => ({ default: module.CampaignDetailPage })))
+const CampaignEditorPage = lazy(() => import('./marketing/pages/CampaignEditorPage').then((module) => ({ default: module.CampaignEditorPage })))
+const CampaignsPage = lazy(() => import('./marketing/pages/CampaignsPage').then((module) => ({ default: module.CampaignsPage })))
+const DashboardPage = lazy(() => import('./marketing/pages/DashboardPage').then((module) => ({ default: module.DashboardPage })))
+const LibraryPage = lazy(() => import('./marketing/pages/LibraryPage').then((module) => ({ default: module.LibraryPage })))
+const MetaOAuthCallbackPage = lazy(() => import('./marketing/pages/MetaOAuthCallbackPage').then((module) => ({ default: module.MetaOAuthCallbackPage })))
 
-function RootLoader() {
-  return <div className="mk-root-loader"><span><img src="/forma-mark.svg" alt="" /></span><p>Preparando seu estúdio…</p></div>
+type AppSession = {
+  user: User | null
+  authLoading: boolean
+  notify: Notify
+  setUser: (user: User | null) => void
+  logout: () => Promise<void>
 }
 
-export default function MarketingRoot() {
-  const pathname = usePathname()
-  const activeBrand = useActiveBrand()
+const AppSessionContext = createContext<AppSession | null>(null)
+
+function useAppSession() {
+  const value = useContext(AppSessionContext)
+  if (!value) throw new Error('useAppSession precisa estar dentro do RootLayout')
+  return value
+}
+
+function useAuthedSession() {
+  const session = useAppSession()
+  if (!session.user) throw new Error('Sessão autenticada esperada')
+  return { ...session, user: session.user }
+}
+
+export function RootLoader() {
+  return (
+    <div className="mk-root-loader">
+      <span><img src="/forma-mark.svg" alt="" /></span>
+      <p>Preparando seu estúdio…</p>
+    </div>
+  )
+}
+
+function PageFallback() {
+  return <div className="mk-page"><Skeleton rows={8} /></div>
+}
+
+function NotFound() {
+  return (
+    <div className="mk-not-found">
+      <span>404</span>
+      <h1>Esta página saiu do calendário.</h1>
+      <button type="button" onClick={() => navigate('/app')}>Voltar ao início</button>
+    </div>
+  )
+}
+
+function Forbidden() {
+  return (
+    <div className="mk-not-found">
+      <span>403</span>
+      <h1>Área restrita a administradores.</h1>
+      <button type="button" onClick={() => navigate('/app')}>Voltar ao início</button>
+    </div>
+  )
+}
+
+export function RootLayout() {
   const [user, setUser] = useState<User | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [notices, setNotices] = useState<Notice[]>([])
@@ -38,8 +100,6 @@ export default function MarketingRoot() {
     setNotices((current) => [...current.slice(-2), { id, message, tone, ...options }])
   }, [])
   useAutoDismiss(notices, dismiss)
-  const pathnameRef = useRef(pathname)
-  pathnameRef.current = pathname
 
   useEffect(() => {
     marketingApi.me()
@@ -62,6 +122,71 @@ export default function MarketingRoot() {
       .catch(() => undefined)
     return () => { active = false }
   }, [user])
+
+  const logout = useCallback(async () => {
+    try {
+      await marketingApi.logout()
+    } catch {
+      // A sessão local ainda deve ser encerrada se o servidor já a invalidou.
+    }
+    clearActiveBrand()
+    setUser(null)
+    navigate('/login', true)
+  }, [])
+
+  const session = useMemo<AppSession>(() => ({
+    user,
+    authLoading,
+    notify,
+    setUser,
+    logout,
+  }), [authLoading, logout, notify, user])
+
+  return (
+    <AppSessionContext.Provider value={session}>
+      <AssetPreviewProvider>
+        <Outlet />
+        <ToastRegion notices={notices} dismiss={dismiss} />
+      </AssetPreviewProvider>
+    </AppSessionContext.Provider>
+  )
+}
+
+export function IndexRedirect() {
+  const { user, authLoading } = useAppSession()
+  if (authLoading) return <RootLoader />
+  return <Navigate to={user ? '/app' : '/login'} replace />
+}
+
+export function LoginRoute() {
+  const { user, authLoading, setUser } = useAppSession()
+  if (authLoading) return <RootLoader />
+  if (user) return <Navigate to="/app" replace />
+  return <AuthPage mode="login" onAuthenticated={setUser} />
+}
+
+export function RegisterRoute() {
+  const { user, authLoading, setUser } = useAppSession()
+  if (authLoading) return <RootLoader />
+  if (user) return <Navigate to="/app" replace />
+  return <AuthPage mode="register" onAuthenticated={setUser} />
+}
+
+export function RequireAuth({ children }: { children?: ReactNode }) {
+  const { user, authLoading } = useAppSession()
+  if (authLoading) return <RootLoader />
+  if (!user) return <Navigate to="/login" replace />
+  return children ?? <Outlet />
+}
+
+function ResearchReadyNotifier() {
+  const { user, notify } = useAuthedSession()
+  const { pathname } = useLocation()
+  const pathnameRef = useRef(pathname)
+
+  useEffect(() => {
+    pathnameRef.current = pathname
+  }, [pathname])
 
   useEffect(() => {
     if (!user) return
@@ -89,92 +214,114 @@ export default function MarketingRoot() {
     })
   }, [notify, user])
 
-  useEffect(() => {
-    if (authLoading || pathname !== '/') return
-    navigate(user ? '/app' : '/login', true)
-  }, [authLoading, pathname, user])
+  return null
+}
 
-  const logout = async () => {
-    try {
-      await marketingApi.logout()
-    } catch {
-      // A sessão local ainda deve ser encerrada se o servidor já a invalidou.
-    }
-    clearActiveBrand()
-    setUser(null)
-    navigate('/login', true)
-  }
-
-  if (authLoading || pathname === '/') return <RootLoader />
-
-  if (!user) {
-    return <AuthPage mode={pathname === '/register' ? 'register' : 'login'} onAuthenticated={setUser} />
-  }
-
-  if (pathname === '/login' || pathname === '/register') {
-    navigate('/app', true)
-    return <RootLoader />
-  }
-
-  if (pathname === '/app/studio') {
-    const query = new URLSearchParams(location.search)
-    const campaignId = query.get('campaign') ?? undefined
-    const postId = query.get('post') ?? undefined
-    const assetId = query.get('creative') ?? query.get('asset') ?? undefined
-    const brandId = query.get('brand') ?? activeBrand?.id
-    const returnPath = campaignId ? `/app/campaigns/${campaignId}` : '/app'
-    return (
-      <div className="mk-studio-route">
-        <Suspense fallback={<RootLoader />}>
-          <StudioApp
-            activeBrandId={brandId}
-            activeBrandName={activeBrand && activeBrand.id === brandId ? activeBrand.name : undefined}
-            activeCampaignId={campaignId}
-            activePostId={postId}
-            activeAssetId={assetId}
-            onExit={() => navigate(returnPath)}
-          />
-        </Suspense>
-      </div>
-    )
-  }
-
-  let page
-  const brandResearchMatch = pathname.match(/^\/app\/brands\/([^/]+)\/research$/)
-  const brandEditMatch = pathname.match(/^\/app\/brands\/([^/]+)\/edit$/)
-  const brandMatch = pathname.match(/^\/app\/brands\/([^/]+)$/)
-  const campaignMatch = pathname.match(/^\/app\/campaigns\/([^/]+)$/)
-
-  if (pathname === '/app') page = <DashboardPage user={user} />
-  else if (pathname === '/app/meta/oauth/callback') page = <MetaOAuthCallbackPage />
-  else if (pathname === '/admin') {
-    if (user.role !== 'admin') {
-      page = (
-        <div className="mk-not-found">
-          <span>403</span>
-          <h1>Área restrita a administradores.</h1>
-          <button type="button" onClick={() => navigate('/app')}>Voltar ao início</button>
-        </div>
-      )
-    } else {
-      page = <AdminPage user={user} notify={notify} />
-    }
-  }
-  else if (pathname === '/app/brands') page = <BrandsPage />
-  else if (pathname === '/app/brands/new') page = <BrandEditorPage notify={notify} />
-  else if (brandResearchMatch) page = <BrandEditorPage brandId={brandResearchMatch[1]} initialStep="research" notify={notify} />
-  else if (brandEditMatch) page = <BrandSettingsPage brandId={brandEditMatch[1]} notify={notify} />
-  else if (brandMatch) page = <BrandHubPage brandId={brandMatch[1]} notify={notify} />
-  else if (pathname === '/app/library') page = <LibraryPage notify={notify} />
-  else if (pathname === '/app/campaigns') page = <CampaignsPage />
-  else if (pathname === '/app/campaigns/new') page = <CampaignEditorPage notify={notify} />
-  else if (campaignMatch) page = <CampaignDetailPage campaignId={campaignMatch[1]} notify={notify} />
-  else page = <div className="mk-not-found"><span>404</span><h1>Esta página saiu do calendário.</h1><button type="button" onClick={() => navigate('/app')}>Voltar ao início</button></div>
-
+export function AppLayout() {
+  const { user, logout } = useAuthedSession()
   return (
     <>
-      <AppShell pathname={pathname} user={user} onLogout={() => void logout()}>{page}</AppShell>
-      <ToastRegion notices={notices} dismiss={dismiss} />
+      <ResearchReadyNotifier />
+      <AppShell user={user} onLogout={() => void logout()}>
+        <Suspense fallback={<PageFallback />}>
+          <Outlet />
+        </Suspense>
+      </AppShell>
     </>
   )
+}
+
+export function StudioRoute() {
+  const [searchParams] = useSearchParams()
+  const activeBrand = useActiveBrand()
+  const campaignId = searchParams.get('campaign') ?? undefined
+  const postId = searchParams.get('post') ?? undefined
+  const assetId = searchParams.get('creative') ?? searchParams.get('asset') ?? undefined
+  const brandId = searchParams.get('brand') ?? concreteBrandId(activeBrand)
+  const returnPath = campaignId ? `/app/campaigns/${campaignId}` : '/app'
+
+  return (
+    <div className="mk-studio-route">
+      <Suspense fallback={<RootLoader />}>
+        <StudioApp
+          activeBrandId={brandId}
+          activeBrandName={activeBrand && activeBrand.id === brandId ? activeBrand.name : undefined}
+          activeCampaignId={campaignId}
+          activePostId={postId}
+          activeAssetId={assetId}
+          onExit={() => navigate(returnPath)}
+        />
+      </Suspense>
+    </div>
+  )
+}
+
+export function DashboardRoute() {
+  const { user } = useAuthedSession()
+  return <DashboardPage user={user} />
+}
+
+export function AdminRoute() {
+  const { user, notify } = useAuthedSession()
+  if (user.role !== 'admin') return <Forbidden />
+  return <AdminPage user={user} notify={notify} />
+}
+
+export function BrandsRoute() {
+  return <BrandsPage />
+}
+
+export function BrandCreateRoute() {
+  const { notify } = useAuthedSession()
+  return <BrandEditorPage notify={notify} />
+}
+
+export function BrandResearchRoute() {
+  const { brandId } = useParams()
+  const { notify } = useAuthedSession()
+  if (!brandId) return <NotFound />
+  return <BrandEditorPage brandId={brandId} initialStep="research" notify={notify} />
+}
+
+export function BrandHubRoute() {
+  const { brandId } = useParams()
+  const { notify } = useAuthedSession()
+  if (!brandId) return <NotFound />
+  return <BrandHubPage brandId={brandId} notify={notify} />
+}
+
+export function BrandSettingsRoute() {
+  const { brandId } = useParams()
+  const { notify } = useAuthedSession()
+  if (!brandId) return <NotFound />
+  return <BrandSettingsPage brandId={brandId} notify={notify} />
+}
+
+export function LibraryRoute() {
+  const { notify } = useAuthedSession()
+  return <LibraryPage notify={notify} />
+}
+
+export function CampaignsRoute() {
+  return <CampaignsPage />
+}
+
+export function CampaignCreateRoute() {
+  const { notify } = useAuthedSession()
+  return <CampaignEditorPage notify={notify} />
+}
+
+export function CampaignDetailRoute() {
+  const { campaignId } = useParams()
+  const { notify } = useAuthedSession()
+  if (!campaignId) return <NotFound />
+  return <CampaignDetailPage campaignId={campaignId} notify={notify} />
+}
+
+export function MetaOAuthCallbackRoute() {
+  return <MetaOAuthCallbackPage />
+}
+
+export function NotFoundRoute() {
+  return <NotFound />
 }

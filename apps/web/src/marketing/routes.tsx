@@ -1,102 +1,90 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent } from 'react'
+import {
+  Link as RouterLink,
+  createBrowserRouter,
+  useLocation,
+  type LinkProps,
+  type NavigateOptions,
+} from 'react-router'
 
-export type NavigationGuard = {
-  shouldBlock: (destination: string, origin: string) => boolean
-  onBlocked?: (destination: string, origin: string) => void
+export const BRAND_SETTINGS_TABS = [
+  'essencial',
+  'publico',
+  'identidade',
+  'canais',
+  'conteudo',
+  'conexoes',
+  'ig-audit',
+] as const
+
+export type BrandSettingsTab = (typeof BRAND_SETTINGS_TABS)[number]
+
+const HASH_ALIASES: Record<string, BrandSettingsTab> = {
+  essencial: 'essencial',
+  publico: 'publico',
+  identidade: 'identidade',
+  canais: 'canais',
+  conexoes: 'conexoes',
+  meta: 'conexoes',
+  identity: 'conexoes',
+  conteudo: 'conteudo',
+  'content-studio': 'conteudo',
+  skills: 'conteudo',
+  'marketing-skills': 'conteudo',
+  'ig-audit': 'ig-audit',
+  'auditoria-ig': 'ig-audit',
 }
 
-const navigationGuards: NavigationGuard[] = []
-let acceptedLocation: string | null = null
-let acceptedHistoryState: unknown
+type AppRouter = ReturnType<typeof createBrowserRouter>
 
-function currentLocation() {
-  return `${window.location.pathname}${window.location.search}${window.location.hash}`
-}
+let router: AppRouter | null = null
 
-function destinationLocation(path: string) {
-  try {
-    const url = new URL(path, window.location.href)
-    if (url.origin === window.location.origin) return `${url.pathname}${url.search}${url.hash}`
-  } catch {
-    // O history abaixo preserva a mensagem nativa para destinos inválidos.
-  }
-  return path
-}
-
-function lastNavigationGuard() {
-  return navigationGuards.at(-1)
-}
-
-function isNavigationBlocked(destination: string, origin: string) {
-  if (destination === origin) return false
-  const guard = lastNavigationGuard()
-  if (!guard || !guard.shouldBlock(destination, origin)) return false
-  guard.onBlocked?.(destination, origin)
-  return true
-}
-
-export function setNavigationGuard(guard: NavigationGuard) {
-  navigationGuards.push(guard)
-  let active = true
-
-  return () => {
-    if (!active) return
-    active = false
-    const index = navigationGuards.lastIndexOf(guard)
-    if (index >= 0) navigationGuards.splice(index, 1)
-  }
+export function attachRouter(instance: AppRouter) {
+  router = instance
 }
 
 export function navigate(path: string, replace = false) {
-  const origin = currentLocation()
-  const destination = destinationLocation(path)
-  if (isNavigationBlocked(destination, origin)) return false
-
-  document.querySelector<HTMLElement>('.mk-main')?.scrollTo({ top: 0, behavior: 'auto' })
+  const options: NavigateOptions = { replace }
+  if (router) return router.navigate(path, options)
   if (replace) history.replaceState({}, '', path)
   else history.pushState({}, '', path)
-  acceptedLocation = currentLocation()
-  acceptedHistoryState = history.state
-  window.dispatchEvent(new PopStateEvent('popstate'))
-  window.scrollTo({ top: 0, behavior: 'auto' })
-  return true
+  return undefined
 }
 
 export function usePathname() {
-  const [pathname, setPathname] = useState(window.location.pathname)
-
-  useEffect(() => {
-    acceptedLocation ??= currentLocation()
-    acceptedHistoryState ??= history.state
-
-    const update = () => {
-      const destination = currentLocation()
-      const origin = acceptedLocation ?? destination
-
-      if (isNavigationBlocked(destination, origin)) {
-        history.pushState(acceptedHistoryState, '', origin)
-        return
-      }
-
-      acceptedLocation = destination
-      acceptedHistoryState = history.state
-      setPathname(window.location.pathname)
-    }
-    window.addEventListener('popstate', update)
-    return () => window.removeEventListener('popstate', update)
-  }, [])
-
-  return pathname
+  return useLocation().pathname
 }
 
-export function Link({ href, children, onClick, target, download, ...props }: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & { href: string }) {
-  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    onClick?.(event)
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || target || download) return
-    event.preventDefault()
-    navigate(href)
-  }
+export function isBrandSettingsTab(value: string | undefined): value is BrandSettingsTab {
+  return BRAND_SETTINGS_TABS.includes(value as BrandSettingsTab)
+}
 
-  return <a {...props} href={href} target={target} download={download} onClick={handleClick}>{children}</a>
+export function tabFromHash(hash: string): BrandSettingsTab | null {
+  const key = hash.replace(/^#/, '').trim()
+  if (!key) return null
+  return HASH_ALIASES[key] ?? null
+}
+
+export function brandEditPath(brandId: string, tab: BrandSettingsTab = 'essencial') {
+  return `/app/brands/${brandId}/edit/${tab}`
+}
+
+export function workspaceOutletKey(pathname: string) {
+  return pathname.replace(
+    /\/edit\/(?:essencial|publico|identidade|canais|conteudo|conexoes|ig-audit)\/?$/,
+    '/edit',
+  )
+}
+
+type AppLinkProps = Omit<LinkProps, 'to'> & {
+  href?: string
+  to?: LinkProps['to']
+}
+
+export function Link({ href, to, ...props }: AppLinkProps) {
+  const destination = to ?? href
+  if (destination == null) {
+    throw new Error('Link precisa de href ou to')
+  }
+  return <RouterLink {...props} to={destination} />
 }

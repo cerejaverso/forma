@@ -10,6 +10,19 @@ export type ActiveBrand = {
   researchReviewStatus?: 'pending' | 'approved'
 }
 
+export const ALL_BRANDS_SCOPE: ActiveBrand = {
+  id: '*',
+  name: 'Todas as marcas',
+}
+
+export function isAllBrandsScope(brand: ActiveBrand | null | undefined) {
+  return brand?.id === ALL_BRANDS_SCOPE.id
+}
+
+export function concreteBrandId(brand: ActiveBrand | null | undefined) {
+  return brand && !isAllBrandsScope(brand) ? brand.id : undefined
+}
+
 function readActiveBrand(): ActiveBrand | null {
   const value = localStorage.getItem(storageKey)
   if (!value) return null
@@ -26,6 +39,10 @@ export { readActiveBrand }
 export function setActiveBrand(brand: ActiveBrand) {
   localStorage.setItem(storageKey, JSON.stringify(brand))
   window.dispatchEvent(new CustomEvent('forma:active-brand', { detail: brand }))
+}
+
+export function setAllBrandsScope() {
+  setActiveBrand(ALL_BRANDS_SCOPE)
 }
 
 export function clearActiveBrand() {
