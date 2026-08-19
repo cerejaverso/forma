@@ -6,6 +6,7 @@ import {
   type MeasuredProfileUpdateResult,
 } from '../api'
 import { measuredProfileProposalCopy } from './copy'
+import { Link } from '../routes'
 
 type Props = {
   campaignId: string
@@ -100,7 +101,7 @@ export function MeasuredProfileProposal({ campaignId, brandId, lifecycle, notify
       })
       setIdeasCount(result.ideas.length)
       notify?.(
-        `${result.ideas.length} ideias enfileiradas em Conteúdo (origem measured).`,
+        `${result.ideas.length} ideias enfileiradas em Conteúdo (a partir dos resultados).`,
         'success',
       )
     } catch (err) {
@@ -139,7 +140,6 @@ export function MeasuredProfileProposal({ campaignId, brandId, lifecycle, notify
     >
       <header className="mk-page-header">
         <div>
-          <p className="mk-eyebrow">{copy.eyebrow}</p>
           <h2 id="measured-profile-proposal-title">{copy.title}</h2>
           <p className="mk-page-lede">{copy.lede}</p>
         </div>
@@ -236,16 +236,16 @@ export function MeasuredProfileProposal({ campaignId, brandId, lifecycle, notify
           >
             {busy === 'ideas' ? 'Enfileirando…' : 'Gerar próximo conteúdo'}
           </button>
-          <a href={`/app/brands/${brandId}/edit#conteudo`} className="mk-button mk-button--quiet">
+          <Link href={`/app/brands/${brandId}/edit/conteudo`} className="mk-button mk-button--quiet">
             Abrir Conteúdo
-          </a>
+          </Link>
         </div>
       </form>
 
       {error ? <p className="mk-inline-error" role="alert">{error}</p> : null}
       {ideasCount != null ? (
         <p className="mk-muted" role="status">
-          {ideasCount} ideias com origem measured na fila de Conteúdo.
+          {ideasCount} ideias na fila de Conteúdo, a partir dos resultados.
         </p>
       ) : null}
       {appliedVersion != null ? (

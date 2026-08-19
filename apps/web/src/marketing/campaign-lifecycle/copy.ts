@@ -4,25 +4,23 @@ export const campaignLifecycleLabel: Record<FormaCampaignLifecycle, string> = {
   draft: 'Rascunho',
   exported: 'Exportada',
   published: 'Publicada',
-  measured: 'Measured',
+  measured: 'Resultados',
 }
 
 export const campaignLifecycleCopy = {
-  eyebrow: 'Performance Forma',
   title: 'Ciclo da campanha',
-  lede: 'Avance um passo por vez: rascunho → exportada → publicada → measured.',
+  lede: 'Avance um passo por vez: rascunho → exportada → publicada → resultados.',
   currentLabel: 'Status atual',
   advanceCta: 'Avançar para',
-  terminal: 'Ciclo completo — campanha em measured.',
+  terminal: 'Ciclo completo — campanha em resultados.',
   confirm: (from: string, to: string) => `Avançar de “${from}” para “${to}”?`,
-  advanced: (label: string) => `Lifecycle atualizado: ${label}.`,
+  advanced: (label: string) => `Status atualizado: ${label}.`,
 } as const
 
 export const measuredProfileProposalCopy = {
-  eyebrow: 'Measured → Brand Profile',
   title: 'Proposta de atualização do perfil',
   lede:
-    'A partir desta campanha measured, o Forma monta uma proposta de evidência provisória. Persistência só com ação explícita (nova versão provisional).',
+    'A partir desta campanha em resultados, montamos uma proposta de evidência. Só grava se você confirmar.',
   disclaimer:
     'Isto é uma proposta — não valida o perfil, não sobrescreve evidências existentes em silêncio e não afirma ROAS (nem de concorrentes).',
   observationsLabel: 'Observações qualitativas',
@@ -54,10 +52,10 @@ export const measuredProfileProposalCopy = {
   applied: (version: number) =>
     `Rascunho provisório persistido (v${version}). Revise o Brand Profile antes de validar.`,
   missingProfile:
-    'Crie um Brand Profile antes de propor evidência a partir de measured.',
+    'Crie um Brand Profile antes de propor evidência a partir dos resultados.',
   emptyEvidence: 'Nenhuma evidência nova nesta proposta.',
   diffAdded: 'Novas',
   diffUpdated: 'Atualizadas por id',
   diffPreserved: 'Preservadas',
-  notMeasured: 'Disponível apenas quando a campanha está em measured.',
+  notMeasured: 'Disponível apenas quando a campanha está em resultados.',
 } as const

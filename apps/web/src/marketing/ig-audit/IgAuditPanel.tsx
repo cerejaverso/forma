@@ -194,7 +194,6 @@ export function IgAuditPanel({ brandId }: Props) {
     <section className="mk-panel mk-reveal" aria-labelledby="ig-audit-title" data-ig-audit={brandId}>
       <header className="mk-page-header">
         <div>
-          <p className="mk-eyebrow">{copy.eyebrow}</p>
           <h2 id="ig-audit-title">{copy.title}</h2>
           <p className="mk-page-lede">{copy.lede}</p>
         </div>
@@ -204,7 +203,7 @@ export function IgAuditPanel({ brandId }: Props) {
         {!metaReady ? (
           <div className="mk-wizard-fields">
             <p className="mk-muted">{copy.needsMeta}</p>
-            <Link href={`/app/brands/${brandId}/edit#conexoes`} className="mk-button mk-button--primary">
+            <Link href={`/app/brands/${brandId}/edit/conexoes`} className="mk-button mk-button--primary">
               {copy.connectMetaCta}
             </Link>
           </div>
@@ -237,7 +236,7 @@ export function IgAuditPanel({ brandId }: Props) {
         {metaReady ? (
           <>
             <div className="mk-wizard-fields">
-              <p className="mk-eyebrow">{copy.listTitle}</p>
+              <p className="mk-field__label">{copy.listTitle}</p>
               {audits.length === 0 ? (
                 <p className="mk-muted">{copy.empty}</p>
               ) : (
@@ -271,7 +270,7 @@ export function IgAuditPanel({ brandId }: Props) {
 
             {selected ? (
               <div className="mk-wizard-fields">
-                <p className="mk-eyebrow">{copy.editorTitle}</p>
+                <p className="mk-field__label">{copy.editorTitle}</p>
                 {isCompleted ? <p className="mk-muted">{copy.completedLocked}</p> : null}
 
                 <label className="mk-field">
@@ -351,7 +350,7 @@ export function IgAuditPanel({ brandId }: Props) {
                       >
                         {busy ? copy.planBusy : copy.planCta}
                       </button>
-                      <Link href={`/app/brands/${brandId}/edit#conteudo`} className="mk-button mk-button--secondary">
+                      <Link href={`/app/brands/${brandId}/edit/conteudo`} className="mk-button mk-button--secondary">
                         Ver calendário em Conteúdo
                       </Link>
                     </div>

@@ -1,5 +1,5 @@
-import { ArrowRight, Eye, EyeOff, Image, Megaphone, Sparkles } from 'lucide-react'
-import { useState, type FormEvent, type InvalidEvent } from 'react'
+import { ArrowRight, Eye, EyeOff, Image, Megaphone } from 'lucide-react'
+import { useEffect, useState, type FormEvent, type InvalidEvent } from 'react'
 import { marketingApi, toMessage } from '../api'
 import { navigate, Link } from '../routes'
 import type { User } from '../types'
@@ -17,6 +17,26 @@ function clearCustomValidity(event: FormEvent<HTMLInputElement>) {
   event.currentTarget.setCustomValidity('')
 }
 
+function authError(raw: string, isRegister: boolean) {
+  if (raw.includes('Já existe uma conta')) {
+    return {
+      message: 'Já existe uma conta com este e-mail.',
+      href: '/login' as const,
+      action: 'Entrar',
+    }
+  }
+  if (raw.includes('inválidos')) {
+    return { message: 'E-mail ou senha não conferem. Confira e tente de novo.' }
+  }
+  if (raw.includes('72 bytes') || raw.includes('pelo menos 8') || raw.includes('8 e 72')) {
+    return { message: 'A senha precisa ter pelo menos 8 caracteres.' }
+  }
+  if (!raw || raw === 'Algo saiu do ritmo. Tente novamente.') {
+    return { message: isRegister ? 'Não foi possível criar a conta. Tente de novo.' : 'Não foi possível entrar. Tente de novo.' }
+  }
+  return { message: raw }
+}
+
 export function AuthPage({ mode, onAuthenticated }: {
   mode: 'login' | 'register'
   onAuthenticated: (user: User) => void
@@ -29,6 +49,14 @@ export function AuthPage({ mode, onAuthenticated }: {
   const [error, setError] = useState('')
   const [passwordError, setPasswordError] = useState('')
   const isRegister = mode === 'register'
+  const shownError = error ? authError(error, isRegister) : null
+
+  useEffect(() => {
+    document.title = isRegister ? 'Criar conta · Forma' : 'Entrar · Forma'
+    return () => {
+      document.title = 'Forma'
+    }
+  }, [isRegister])
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -56,19 +84,18 @@ export function AuthPage({ mode, onAuthenticated }: {
   return (
     <div className="mk-auth">
       <section className="mk-auth__story">
-        <Link href="/login" className="mk-logo mk-logo--auth">
+        <p className="mk-logo mk-logo--auth">
           <span className="mk-logo__mark"><img src="/forma-mark.svg" alt="" /></span>
           <span><strong>forma</strong><small>campaign studio</small></span>
-        </Link>
+        </p>
 
         <div className="mk-auth__headline mk-reveal">
-          <p className="mk-eyebrow"><Sparkles /> Uma ideia. Uma campanha inteira.</p>
-          <h1>Da linguagem da marca ao próximo post.</h1>
-          <p>Organize seus ativos, planeje uma narrativa e transforme referências em criativos consistentes — no mesmo fluxo.</p>
+          <h1>Da marca à campanha, no mesmo fluxo.</h1>
+          <p>Pesquisa, plano e criativos com a voz da sua marca — sem pular de ferramenta.</p>
         </div>
 
         <div className="mk-auth__composition" aria-hidden="true">
-          <div className="mk-auth__poster mk-auth__poster--one"><span>01</span><strong>marca</strong><small>voz · cor · intenção</small></div>
+          <div className="mk-auth__poster mk-auth__poster--one"><strong>marca</strong><small>voz · cor · intenção</small></div>
           <div className="mk-auth__poster mk-auth__poster--two"><Image /><strong>criativo</strong><small>9:16</small></div>
           <div className="mk-auth__poster mk-auth__poster--three"><Megaphone /><strong>campanha</strong><small>12 publicações</small></div>
           <span className="mk-auth__line" />
@@ -78,21 +105,20 @@ export function AuthPage({ mode, onAuthenticated }: {
       <section className="mk-auth__form-panel">
         <div className="mk-auth__form-wrap mk-reveal mk-reveal--delay">
           <div className="mk-auth__form-title">
-            <p className="mk-eyebrow">{isRegister ? 'Seu novo estúdio' : 'Bom ter você de volta'}</p>
-            <h2>{isRegister ? 'Crie sua conta' : 'Entre na Forma'}</h2>
-            <p>{isRegister ? 'A primeira campanha começa pela sua marca.' : 'Seus ativos e planos estão esperando.'}</p>
+            <h2>{isRegister ? 'Criar conta' : 'Entrar'}</h2>
+            <p>{isRegister ? 'A primeira campanha começa pela sua marca.' : 'Continue de onde parou.'}</p>
           </div>
 
           <form onSubmit={submit} className="mk-auth__form">
             {isRegister ? (
-              <Field label="Como podemos chamar você?" required>
+              <Field label="Seu nome" required>
                 <Input
+                  name="name"
                   autoComplete="name"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                   onInvalid={(event) => portugueseValidity(event)}
                   onInput={clearCustomValidity}
-                  placeholder="Seu nome"
                   required
                 />
               </Field>
@@ -100,7 +126,12 @@ export function AuthPage({ mode, onAuthenticated }: {
             <Field label="E-mail" required>
               <Input
                 type="email"
+                name="email"
                 autoComplete="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                autoFocus={!isRegister}
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 onInvalid={(event) => portugueseValidity(event)}
@@ -111,13 +142,14 @@ export function AuthPage({ mode, onAuthenticated }: {
             </Field>
             <Field
               label="Senha"
-              hint={isRegister ? 'Use pelo menos 8 caracteres.' : undefined}
+              hint={isRegister ? 'Pelo menos 8 caracteres.' : undefined}
               error={passwordError || undefined}
               required
             >
               <span className="mk-password-field">
                 <Input
                   type={showPassword ? 'text' : 'password'}
+                  name="password"
                   autoComplete={isRegister ? 'new-password' : 'current-password'}
                   minLength={isRegister ? 8 : undefined}
                   value={password}
@@ -127,24 +159,38 @@ export function AuthPage({ mode, onAuthenticated }: {
                   }}
                   onInvalid={(event) => portugueseValidity(event, 'Use pelo menos 8 caracteres.')}
                   onInput={clearCustomValidity}
-                  placeholder={isRegister ? 'Mínimo 8 caracteres' : 'Sua senha'}
                   required
                 />
-                <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((value) => !value)}
+                  aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                  aria-pressed={showPassword}
+                >
                   {showPassword ? <EyeOff /> : <Eye />}
                 </button>
               </span>
             </Field>
 
-            {error ? <p className="mk-form-error" role="alert">{error}</p> : null}
+            {shownError ? (
+              <p className="mk-form-error" role="alert">
+                {shownError.message}
+                {'href' in shownError && shownError.href ? (
+                  <>
+                    {' '}
+                    <Link href={shownError.href}>{shownError.action}</Link>
+                  </>
+                ) : null}
+              </p>
+            ) : null}
 
             <Button type="submit" loading={loading} className="mk-auth__submit">
-              {isRegister ? 'Criar meu espaço' : 'Entrar'} <ArrowRight />
+              {isRegister ? 'Criar conta' : 'Entrar'} <ArrowRight />
             </Button>
           </form>
 
           <p className="mk-auth__switch">
-            {isRegister ? 'Já tem uma conta?' : 'Primeira vez por aqui?'}{' '}
+            {isRegister ? 'Já tem conta?' : 'Primeira vez?'}{' '}
             <Link href={isRegister ? '/login' : '/register'}>{isRegister ? 'Entrar' : 'Criar conta'}</Link>
           </p>
         </div>

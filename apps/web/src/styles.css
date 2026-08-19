@@ -241,7 +241,6 @@ button:disabled {
   background: var(--line-subtle);
 }
 
-.project-title,
 .model-trigger,
 .export-button,
 .campaign-manage-button,
@@ -302,18 +301,13 @@ button:disabled {
 }
 
 .project-title {
+  display: inline-flex;
+  align-items: center;
   gap: 7px;
   padding: 8px 10px;
   border-radius: 9px;
   color: var(--text-soft);
-  background: transparent;
   font-size: 0.8125rem;
-  transition: color 130ms var(--ease-out), background 130ms var(--ease-out);
-}
-
-.project-title:hover {
-  color: var(--text);
-  background: oklch(100% 0 0 / 0.045);
 }
 
 .top-bar__actions {

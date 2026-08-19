@@ -20,7 +20,7 @@ export function metaOAuthRedirectUri() {
 }
 
 export function defaultMetaOAuthReturnPath(brandId: string) {
-  return `/app/brands/${brandId}/edit#conexoes`
+  return `/app/brands/${brandId}/edit/conexoes`
 }
 
 export function saveMetaOAuthReturn(input: MetaOAuthReturn) {

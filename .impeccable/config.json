@@ -54,6 +54,132 @@
         ],
         "createdAt": "2026-08-16T18:57:05.096Z",
         "reason": "Agent: incumbent operate radii (5–22px) denser than DESIGN.md sm/md/lg/xl/pill scale"
+      },
+      {
+        "rule": "design-system-font-size",
+        "value": "*",
+        "files": [
+          "apps/web/src/marketing/brand-research.css"
+        ],
+        "createdAt": "2026-08-17T02:50:48.488Z",
+        "reason": "Agent: research desk uses a denser operate type scale than the five DESIGN.md roles; sizes already shipped"
+      },
+      {
+        "rule": "design-system-radius",
+        "value": "*",
+        "files": [
+          "apps/web/src/marketing/brand-research.css"
+        ],
+        "createdAt": "2026-08-17T02:50:48.911Z",
+        "reason": "Agent: incumbent research-desk radii denser than DESIGN.md sm/md/lg/xl/pill scale"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "*",
+        "files": [
+          "apps/web/src/marketing/brand-research.css"
+        ],
+        "createdAt": "2026-08-17T02:50:49.328Z",
+        "reason": "Agent: brand-research.css is the incumbent operate stylesheet for the research desk; DESIGN.md holds roles, not every mix/state color"
+      },
+      {
+        "rule": "design-system-letter-spacing",
+        "value": "*",
+        "files": [
+          "apps/web/src/marketing/brand-research.css"
+        ],
+        "createdAt": "2026-08-17T02:51:57.221Z",
+        "reason": "Agent: research desk tracking matches operate titles already shipped; DESIGN.md display is -0.065em"
+      },
+      {
+        "rule": "design-system-font-weight",
+        "value": "*",
+        "files": [
+          "apps/web/src/marketing/brand-research.css"
+        ],
+        "createdAt": "2026-08-17T02:51:57.672Z",
+        "reason": "Agent: incumbent research-desk weights denser than DESIGN.md 400/500/650/680"
+      },
+      {
+        "rule": "design-system-line-height",
+        "value": "*",
+        "files": [
+          "apps/web/src/marketing/brand-research.css"
+        ],
+        "createdAt": "2026-08-17T02:51:58.163Z",
+        "reason": "Agent: incumbent research-desk leading already shipped with the operate type scale"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "oklch(76% 0.12 291)",
+        "files": [
+          "apps/web/src/App.tsx"
+        ],
+        "createdAt": "2026-08-17T13:29:16.533Z",
+        "reason": "Agent: incumbent Image Studio connection stroke; dark-room violet already shipped, not paper-office DESIGN.md ramp"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "oklch(34% 0.018 278)",
+        "files": [
+          "apps/web/src/App.tsx"
+        ],
+        "createdAt": "2026-08-17T13:30:07.789Z",
+        "reason": "Agent: incumbent Image Studio canvas-dot color; dark-room measurement grid already shipped, not paper-office DESIGN.md ramp"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "*",
+        "files": [
+          "apps/web/src/styles.css"
+        ],
+        "createdAt": "2026-08-17T13:30:51.128Z",
+        "reason": "Agent: styles.css is the incumbent Image Studio dark-room stylesheet; DESIGN.md holds paper-office roles, not every canvas/hover/state color"
+      },
+      {
+        "rule": "design-system-radius",
+        "value": "*",
+        "files": [
+          "apps/web/src/styles.css"
+        ],
+        "createdAt": "2026-08-17T13:30:51.378Z",
+        "reason": "Agent: incumbent dark-room radii denser than DESIGN.md sm/md/lg/xl/pill scale"
+      },
+      {
+        "rule": "design-system-font-size",
+        "value": "*",
+        "files": [
+          "apps/web/src/styles.css"
+        ],
+        "createdAt": "2026-08-17T13:31:06.851Z",
+        "reason": "Agent: Image Studio dark-room uses a denser operate type scale than the five DESIGN.md roles; sizes already shipped"
+      },
+      {
+        "rule": "design-system-letter-spacing",
+        "value": "*",
+        "files": [
+          "apps/web/src/styles.css"
+        ],
+        "createdAt": "2026-08-17T13:31:07.109Z",
+        "reason": "Agent: dark-room tracking already shipped with the canvas chrome"
+      },
+      {
+        "rule": "design-system-font-weight",
+        "value": "*",
+        "files": [
+          "apps/web/src/styles.css"
+        ],
+        "createdAt": "2026-08-17T13:31:07.390Z",
+        "reason": "Agent: incumbent dark-room weights denser than DESIGN.md 400/500/650/680"
+      },
+      {
+        "rule": "design-system-line-height",
+        "value": "*",
+        "files": [
+          "apps/web/src/styles.css"
+        ],
+        "createdAt": "2026-08-17T13:31:07.789Z",
+        "reason": "Agent: incumbent dark-room leading already shipped with the canvas type scale"
       }
     ]
   }

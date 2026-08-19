@@ -1,8 +1,7 @@
 export const contentStudioCopy = {
   hub: {
-    eyebrow: 'Conteúdo',
-    title: 'Estúdio de conteúdo',
-    lede: 'Personas, peças, grade editorial e formatos — a IA trabalha dentro de cada fluxo, sem catálogo separado.',
+    title: 'Conteúdo da marca',
+    lede: 'Revise as personas da pesquisa. Peças, grade e formatos ficam agrupados abaixo.',
   },
   personas: {
     eyebrow: 'Personas · ICP',

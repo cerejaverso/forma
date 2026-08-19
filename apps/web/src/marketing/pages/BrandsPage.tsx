@@ -1,4 +1,4 @@
-import { ArrowRight, Globe2, Plus, Shapes } from 'lucide-react'
+import { ArrowRight, Plus, Shapes } from 'lucide-react'
 import { useEffect, useState, type CSSProperties } from 'react'
 import { marketingApi, toMessage } from '../api'
 import { setActiveBrand } from '../activeBrand'
@@ -7,6 +7,20 @@ import { subscribeBrandResearch, syncBrandResearchWatches } from '../brandResear
 import { Link } from '../routes'
 import type { Brand } from '../types'
 import { EmptyState, InlineError, PageHeader, Skeleton } from '../ui'
+
+function brandHref(brand: Brand) {
+  if (brand.research?.status === 'running' || (brand.research?.status === 'ready' && brand.research.reviewStatus !== 'approved')) {
+    return `/app/brands/${brand.id}/research`
+  }
+  return `/app/brands/${brand.id}`
+}
+
+function brandAction(brand: Brand) {
+  if (brand.research?.status === 'running') return 'Ver progresso'
+  if (brand.research?.status === 'ready' && brand.research.reviewStatus !== 'approved') return 'Revisar pesquisa'
+  if (brand.research?.reviewStatus === 'approved') return 'Abrir marca'
+  return 'Continuar setup'
+}
 
 export function BrandsPage() {
   const [brands, setBrands] = useState<Brand[]>([])
@@ -26,13 +40,24 @@ export function BrandsPage() {
   }
 
   useEffect(() => {
+    document.title = 'Marcas · Forma'
+    let active = true
     marketingApi.brands()
       .then((next) => {
+        if (!active) return
         setBrands(next)
         syncBrandResearchWatches(next)
       })
-      .catch((loadError) => setError(toMessage(loadError)))
-      .finally(() => setLoading(false))
+      .catch((loadError) => {
+        if (active) setError(toMessage(loadError))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+      document.title = 'Forma'
+    }
   }, [])
 
   useEffect(() => subscribeBrandResearch(({ brandId, research }) => {
@@ -44,9 +69,8 @@ export function BrandsPage() {
   return (
     <div className="mk-page">
       <PageHeader
-        eyebrow="Identidade antes da escala"
         title="Marcas"
-        description="Cada contexto reúne a voz, o público e as regras que deixam a criação coerente."
+        description="Escolha o contexto da próxima campanha."
         actions={<Link href="/app/brands/new" className="mk-button mk-button--primary"><Plus /><span>Nova marca</span></Link>}
       />
 
@@ -55,14 +79,9 @@ export function BrandsPage() {
         <div className="mk-brand-grid mk-reveal mk-reveal--delay">
           {brands.map((brand, index) => {
             const palette = brand.palette?.length ? brand.palette : [['#8d6cec', '#e9d7ff'], ['#f06f5b', '#ffbf86'], ['#287c63', '#a8e0bf']][index % 3]
-            const completeness = [brand.website, brand.description, brand.audience, brand.offer, brand.voice, brand.palette?.length, brand.channels?.length].filter(Boolean).length
             return (
               <Link
-                href={
-                  brand.research?.status === 'running' || (brand.research?.status === 'ready' && brand.research.reviewStatus !== 'approved')
-                    ? `/app/brands/${brand.id}/research`
-                    : `/app/brands/${brand.id}`
-                }
+                href={brandHref(brand)}
                 key={brand.id}
                 className="mk-brand-card"
                 onClick={() => setActiveBrand({
@@ -73,29 +92,18 @@ export function BrandsPage() {
                 })}
               >
                 <div className="mk-brand-card__visual" style={{ '--brand-a': palette[0], '--brand-b': palette[1] ?? palette[0] } as CSSProperties}>
-                  <span className="mk-brand-card__index">{String(index + 1).padStart(2, '0')}</span>
                   <strong>{brand.name.slice(0, 2).toUpperCase()}</strong>
                   <div className="mk-brand-card__swatches">{palette.slice(0, 5).map((color) => <i key={color} style={{ backgroundColor: color }} />)}</div>
                 </div>
                 <div className="mk-brand-card__body">
                   <span>
                     <strong>{brand.name}</strong>
-                    <small>{brand.industry || 'Segmento ainda não definido'}</small>
+                    {brand.industry ? <small>{brand.industry}</small> : null}
                     <ResearchStatusBadge research={brand.research} />
                   </span>
-                  <p>{brand.description || 'Adicione uma descrição para dar mais contexto ao agente.'}</p>
-                  <div className="mk-brand-card__meta">
-                    <span>{brand.website ? <><Globe2 /> site conectado</> : <><Shapes /> identidade inicial</>}</span>
-                    <span>{Math.round((completeness / 7) * 100)}% completa</span>
-                  </div>
+                  <p>{brand.description || '\u00a0'}</p>
                   <span className="mk-brand-card__open">
-                    {brand.research?.status === 'running'
-                      ? 'Ver progresso'
-                      : brand.research?.status === 'ready' && brand.research.reviewStatus !== 'approved'
-                        ? 'Revisar pesquisa'
-                        : brand.research?.reviewStatus === 'approved'
-                          ? 'Abrir marca'
-                          : 'Continuar setup'}
+                    {brandAction(brand)}
                     {' '}<ArrowRight />
                   </span>
                 </div>
@@ -104,7 +112,12 @@ export function BrandsPage() {
           })}
         </div>
       ) : (
-        <EmptyState icon={Shapes} title="Sua primeira marca começa pelo essencial" description="Conte ao agente quem você é, com quem fala e o que nunca pode sair do tom." action={{ href: '/app/brands/new', label: 'Criar primeira marca' }} />
+        <EmptyState
+          icon={Shapes}
+          title="Nenhuma marca ainda"
+          description="Registre voz, paleta e público para a campanha nascer com contexto."
+          action={{ href: '/app/brands/new', label: 'Criar primeira marca' }}
+        />
       )}
     </div>
   )

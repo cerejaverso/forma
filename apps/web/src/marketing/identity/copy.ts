@@ -131,7 +131,7 @@ export const identityCopy = {
   },
   hub: {
     title: 'Conexões',
-    lede: 'Meta, contexto da pesquisa e concorrentes — o que os agentes usam para planejar.',
+    lede: 'Meta, contexto da pesquisa e concorrentes — o que entra no plano de campanha.',
     cta: 'Abrir conexões',
     metaConnected: 'Meta conectada',
     metaPending: 'Meta pendente',

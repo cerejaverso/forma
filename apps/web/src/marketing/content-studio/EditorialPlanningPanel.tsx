@@ -99,7 +99,6 @@ export function EditorialPlanningPanel({ brandId, notify }: Props) {
     <section className="mk-panel mk-reveal" aria-labelledby="editorial-planning-title">
       <header className="mk-page-header">
         <div>
-          <p className="mk-eyebrow">{copy.eyebrow}</p>
           <h2 id="editorial-planning-title">{copy.title}</h2>
           <p className="mk-page-lede">{copy.lede}</p>
         </div>
@@ -143,7 +142,7 @@ export function EditorialPlanningPanel({ brandId, notify }: Props) {
           <p className="mk-muted">{copy.mixBalanced}</p>
         )}
 
-        <p className="mk-eyebrow">{copy.calendarTitle}</p>
+        <p className="mk-field__label">{copy.calendarTitle}</p>
         {slots.length === 0 ? (
           <p className="mk-muted">{copy.calendarEmpty}</p>
         ) : (

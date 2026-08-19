@@ -55,7 +55,6 @@ export function CampaignLifecyclePanel({ campaignId, lifecycle, onAdvanced, noti
     <section className="mk-panel mk-reveal" aria-labelledby="campaign-lifecycle-title" data-campaign-lifecycle={campaignId}>
       <header className="mk-page-header">
         <div>
-          <p className="mk-eyebrow">{copy.eyebrow}</p>
           <h2 id="campaign-lifecycle-title">{copy.title}</h2>
           <p className="mk-page-lede">{copy.lede}</p>
         </div>
@@ -65,7 +64,6 @@ export function CampaignLifecyclePanel({ campaignId, lifecycle, onAdvanced, noti
         <p role="status">
           <span className="mk-muted">{copy.currentLabel}: </span>
           <strong>{campaignLifecycleLabel[current]}</strong>
-          <span className="mk-muted"> ({current})</span>
         </p>
 
         <ol className="mk-stack--inline">

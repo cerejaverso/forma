@@ -89,7 +89,7 @@
   margin: 0;
   font-size: clamp(2rem, 6cqi, 3.7rem);
   font-weight: 680;
-  letter-spacing: -0.055em;
+  letter-spacing: -0.065em;
   line-height: 1;
 }
 
@@ -184,19 +184,8 @@
 }
 
 .mkr-scope li {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  gap: 15px;
   padding: 18px 0;
   border-bottom: 1px solid var(--mkr-line);
-}
-
-.mkr-scope li > span {
-  color: var(--mkr-accent);
-  font-size: 0.7rem;
-  font-variant-numeric: tabular-nums;
-  font-weight: 750;
-  letter-spacing: 0.08em;
 }
 
 .mkr-scope strong,
@@ -256,9 +245,7 @@
   align-items: center;
   padding: clamp(28px, 5cqi, 56px);
   border-bottom: 1px solid var(--mkr-line);
-  background:
-    linear-gradient(90deg, color-mix(in oklch, var(--mkr-coral) 8%, var(--mkr-paper)), transparent 44%),
-    var(--mkr-paper);
+  background: var(--mkr-paper);
 }
 
 .mkr-live__header h2 {
@@ -283,6 +270,17 @@
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
+}
+
+.mkr-live__pulse {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: var(--mkr-plum);
+  border: 1px solid var(--mkr-line);
+  border-radius: 50%;
+  background: var(--mkr-paper);
 }
 
 .mkr-orbit {
@@ -355,21 +353,11 @@
 }
 
 .mkr-live__outline li {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: 8px;
   padding: 10px 0;
   color: var(--mkr-ink-soft);
   border-bottom: 1px solid color-mix(in oklch, var(--mkr-line) 72%, transparent);
   font-size: 0.78rem;
   line-height: 1.35;
-}
-
-.mkr-live__outline li span {
-  color: var(--mkr-coral);
-  font-size: 0.65rem;
-  font-variant-numeric: tabular-nums;
-  font-weight: 760;
 }
 
 .mkr-live__outline > small {
@@ -382,9 +370,7 @@
 .mkr-live__draft {
   min-width: 0;
   padding: clamp(28px, 5cqi, 58px);
-  background:
-    linear-gradient(var(--mkr-paper) 31px, transparent 31px) 0 0 / 100% 32px,
-    var(--mkr-paper);
+  background: var(--mkr-paper);
 }
 
 .mkr-live__draft-heading {
@@ -669,12 +655,9 @@
 }
 
 .mkr-review-outline button {
-  display: grid;
+  display: block;
   width: 100%;
   min-height: 48px;
-  grid-template-columns: 25px minmax(0, 1fr);
-  gap: 8px;
-  align-items: start;
   padding: 10px;
   color: var(--mkr-ink-soft);
   border: 0;
@@ -684,14 +667,6 @@
   font: inherit;
   text-align: left;
   transition: color 160ms var(--mkr-ease), background 160ms var(--mkr-ease), transform 140ms var(--mkr-ease);
-}
-
-.mkr-review-outline button > span:first-child {
-  padding-top: 2px;
-  color: var(--mkr-muted);
-  font-size: 0.65rem;
-  font-variant-numeric: tabular-nums;
-  font-weight: 740;
 }
 
 .mkr-review-outline button strong,
@@ -715,10 +690,6 @@
 .mkr-review-outline li.is-current button {
   color: var(--mkr-plum);
   background: var(--mkr-paper);
-}
-
-.mkr-review-outline li.is-current button > span:first-child {
-  color: var(--mkr-coral);
 }
 
 .mkr-review-editor {

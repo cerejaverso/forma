@@ -1,22 +1,14 @@
-import { ArrowRight, CalendarDays, FileText, Link2, Megaphone, Pencil, Plus, Target, Users } from 'lucide-react'
+import { ArrowRight, FileText, Megaphone, Pencil, Plus } from 'lucide-react'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { marketingApi, toMessage } from '../api'
 import { setActiveBrand } from '../activeBrand'
 import { researchStatusLabel } from '../brandHelpers'
 import { watchBrandResearch } from '../brandResearchMonitor'
-import { contentStudioCopy } from '../content-studio'
-import { identityCopy } from '../identity/copy'
-import { Link } from '../routes'
+import { brandEditPath, Link } from '../routes'
 import type { Brand, Campaign } from '../types'
-import { EmptyState, InlineError, PageHeader, Skeleton, type Notify } from '../ui'
+import { EmptyState, InlineError, PageHeader, Skeleton } from '../ui'
 
-function dateRange(campaign: Campaign) {
-  if (!campaign.startDate && !campaign.endDate) return 'Período em aberto'
-  const format = (value?: string) => value ? new Date(`${value}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) : '—'
-  return `${format(campaign.startDate)} → ${format(campaign.endDate)}`
-}
-
-export function BrandDashboardPage({ brandId, notify: _notify }: { brandId: string; notify?: Notify }) {
+export function BrandDashboardPage({ brandId }: { brandId: string }) {
   const [brand, setBrand] = useState<Brand | null>(null)
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [loading, setLoading] = useState(true)
@@ -82,6 +74,14 @@ export function BrandDashboardPage({ brandId, notify: _notify }: { brandId: stri
     }
   }, [brand?.research?.status, brandId])
 
+  useEffect(() => {
+    if (!brand) return
+    document.title = `${brand.name} · Forma`
+    return () => {
+      document.title = 'Forma'
+    }
+  }, [brand])
+
   const palette = useMemo(() => brand?.palette?.length ? brand.palette : ['#8F6CFF', '#F06F5B'], [brand])
 
   if (loading) return <div className="mk-page"><Skeleton rows={8} /></div>
@@ -90,16 +90,23 @@ export function BrandDashboardPage({ brandId, notify: _notify }: { brandId: stri
 
   const research = brand.research
   const dossierReady = research?.status === 'ready' || research?.reviewStatus === 'approved'
+  const identityLine = [brand.industry, brand.offer].filter(Boolean).join(' · ')
+  const researchAction = research?.status === 'running'
+    ? 'Ver progresso'
+    : research?.status === 'ready' && research.reviewStatus !== 'approved'
+      ? 'Revisar agora'
+      : dossierReady
+        ? 'Ver relatório'
+        : 'Abrir pesquisa'
 
   return (
     <div className="mk-page mk-brand-dashboard">
       <PageHeader
-        eyebrow="Marca"
         title={brand.name}
-        description={[brand.industry, brand.offer].filter(Boolean).join(' · ') || brand.description || 'Contexto pronto para orientar campanhas e criativos.'}
+        description={identityLine || undefined}
         actions={(
           <>
-            <Link href={`/app/brands/${brand.id}/edit`} className="mk-button mk-button--secondary"><Pencil /><span>Editar marca</span></Link>
+            <Link href={`/app/brands/${brand.id}/edit`} className="mk-button mk-button--quiet"><Pencil /><span>Editar</span></Link>
             <Link href={`/app/campaigns/new?brand=${brand.id}`} className="mk-button mk-button--primary"><Plus /><span>Nova campanha</span></Link>
           </>
         )}
@@ -108,15 +115,14 @@ export function BrandDashboardPage({ brandId, notify: _notify }: { brandId: stri
       <section
         className="mk-brand-dashboard__identity mk-reveal"
         style={{ '--brand-a': palette[0], '--brand-b': palette[1] ?? palette[0] } as CSSProperties}
-        aria-label="Identidade da marca"
+        aria-label="Contexto da marca"
       >
         <div className="mk-brand-dashboard__mark" aria-hidden="true">
           <strong>{brand.name.slice(0, 2).toUpperCase()}</strong>
         </div>
         <div className="mk-brand-dashboard__identity-copy">
-          <p className="mk-eyebrow">Identidade</p>
-          <strong>{brand.audience || 'Público em evolução'}</strong>
-          <p>{brand.voice || 'Voz ainda em construção — ajuste quando quiser em Editar marca.'}</p>
+          {brand.audience ? <strong>{brand.audience}</strong> : null}
+          {brand.voice ? <p>{brand.voice}</p> : null}
           <div className="mk-brand-dashboard__swatches" aria-label="Paleta">
             {palette.slice(0, 6).map((color) => <i key={color} style={{ backgroundColor: color }} />)}
           </div>
@@ -126,84 +132,32 @@ export function BrandDashboardPage({ brandId, notify: _notify }: { brandId: stri
           <span>
             <small>Pesquisa</small>
             <strong>{researchStatusLabel(research)}</strong>
-            <em>
-              {research?.status === 'running'
-                ? 'Ver progresso'
-                : research?.status === 'ready' && research.reviewStatus !== 'approved'
-                  ? 'Revisar agora'
-                  : dossierReady
-                    ? 'Ver relatório'
-                    : 'Abrir pesquisa'}
-            </em>
+            <em>{researchAction}</em>
           </span>
           <ArrowRight aria-hidden="true" />
         </Link>
       </section>
 
-      <section className="mk-brand-dashboard__campaigns mk-reveal" aria-label={identityCopy.hub.title}>
-        <div className="mk-section-heading">
-          <div>
-            <h2>{identityCopy.hub.title}</h2>
-          </div>
-          <Link href={`/app/brands/${brand.id}/edit#conexoes`}>
-            {identityCopy.hub.cta} <ArrowRight />
-          </Link>
-        </div>
-        <Link href={`/app/brands/${brand.id}/edit#conexoes`} className="mk-campaign-row">
-          <span className="mk-campaign-row__number" aria-hidden="true"><Link2 size={18} /></span>
-          <span className="mk-campaign-row__main">
-            <strong>{identityCopy.hub.title}</strong>
-          </span>
-          <span className="mk-status">{identityCopy.hub.metaDisconnected}</span>
-          <ArrowRight />
-        </Link>
-        <Link href={`/app/brands/${brand.id}/edit#conteudo`} className="mk-campaign-row">
-          <span className="mk-campaign-row__number" aria-hidden="true"><Users size={18} /></span>
-          <span className="mk-campaign-row__main">
-            <strong>{contentStudioCopy.hub.title}</strong>
-            <small>{contentStudioCopy.hub.lede}</small>
-          </span>
-          <span className="mk-status">{contentStudioCopy.hub.eyebrow}</span>
-          <ArrowRight />
-        </Link>
-      </section>
+      <p className="mk-brand-dashboard__more">
+        <Link href={brandEditPath(brand.id, 'conteudo')}>Conteúdo</Link>
+        <Link href={brandEditPath(brand.id, 'conexoes')}>Conexões</Link>
+      </p>
 
-      <section className="mk-brand-dashboard__campaigns mk-reveal mk-reveal--delay">
+      <section className="mk-brand-dashboard__campaigns mk-reveal">
         <div className="mk-section-heading">
-          <div>
-            <p className="mk-eyebrow">Operação</p>
-            <h2>Campanhas</h2>
-          </div>
-          {campaigns.length ? (
-            <Link href={`/app/campaigns/new?brand=${brand.id}`}>Nova campanha <ArrowRight /></Link>
-          ) : null}
+          <h2>Campanhas</h2>
         </div>
 
         {campaigns.length ? (
           <div className="mk-campaign-list">
-            {campaigns.map((campaign, index) => {
+            {campaigns.map((campaign) => {
               const postCount = campaign.plan?.posts?.length ?? campaign.plan?.schedule?.length ?? campaign.posts?.length ?? 0
               const hasPlan = Boolean(campaign.plan || postCount)
               return (
                 <Link href={`/app/campaigns/${campaign.id}`} key={campaign.id} className="mk-campaign-row">
-                  <span className="mk-campaign-row__number">{String(index + 1).padStart(2, '0')}</span>
                   <span className="mk-campaign-row__main">
                     <strong>{campaign.name || campaign.title || 'Campanha sem título'}</strong>
-                    <small>{campaign.theme || campaign.objective || 'Tema em definição'}</small>
-                  </span>
-                  <span className="mk-campaign-row__meta">
-                    <CalendarDays />
-                    <span>
-                      <strong>{dateRange(campaign)}</strong>
-                      <small>{campaign.frequency || 'Frequência a definir'}</small>
-                    </span>
-                  </span>
-                  <span className="mk-campaign-row__meta">
-                    <Target />
-                    <span>
-                      <strong>{campaign.channels?.join(' · ') || 'Canal aberto'}</strong>
-                      <small>{postCount ? `${postCount} publicações` : 'Aguardando plano'}</small>
-                    </span>
+                    <small>{campaign.theme || campaign.objective || (postCount ? `${postCount} publicações` : 'Aguardando plano')}</small>
                   </span>
                   <span className={`mk-status ${hasPlan ? 'is-ready' : ''}`}>{hasPlan ? 'Plano pronto' : 'Briefing'}</span>
                   <ArrowRight />
@@ -214,8 +168,8 @@ export function BrandDashboardPage({ brandId, notify: _notify }: { brandId: stri
         ) : (
           <EmptyState
             icon={Megaphone}
-            title="A próxima campanha começa aqui"
-            description="Com o brief aprovado, planeje o primeiro tema — narrativa, canais e agenda no mesmo fluxo."
+            title="Nenhuma campanha ainda"
+            description="Planeje o primeiro tema com a voz desta marca."
             action={{ href: `/app/campaigns/new?brand=${brand.id}`, label: 'Planejar campanha' }}
           />
         )}

@@ -61,7 +61,6 @@ export function GridAestheticPanel({ brandId, notify }: Props) {
     <section className="mk-panel mk-reveal" aria-labelledby="grid-aesthetic-title">
       <header className="mk-page-header">
         <div>
-          <p className="mk-eyebrow">{copy.eyebrow}</p>
           <h2 id="grid-aesthetic-title">{copy.title}</h2>
           <p className="mk-page-lede">{copy.lede}</p>
         </div>

@@ -289,7 +289,6 @@ export function ContentPiecesPanel({ brandId, notify }: Props) {
     <section className="mk-panel mk-reveal" aria-labelledby="content-studio-pieces-title">
       <header className="mk-page-header">
         <div>
-          <p className="mk-eyebrow">{copy.eyebrow}</p>
           <h2 id="content-studio-pieces-title">{copy.title}</h2>
           <p className="mk-page-lede">{copy.lede}</p>
         </div>

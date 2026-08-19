@@ -125,7 +125,6 @@ export function FormatsStudioPanel({ brandId, notify }: Props) {
     <section className="mk-panel mk-reveal" aria-labelledby="formats-studio-title">
       <header className="mk-page-header">
         <div>
-          <p className="mk-eyebrow">{copy.eyebrow}</p>
           <h2 id="formats-studio-title">{copy.title}</h2>
           <p className="mk-page-lede">{copy.lede}</p>
         </div>
@@ -169,8 +168,8 @@ export function FormatsStudioPanel({ brandId, notify }: Props) {
 
         {latestCarousel ? (
           <div className="mk-wizard-fields">
-            <p className="mk-eyebrow">
-              Carrossel v{latestCarousel.version} · arco Hook→Problem→Agitation→Solution→Feature→CTA
+            <p className="mk-muted">
+              Carrossel v{latestCarousel.version} · gancho, problema, agitação, solução, recurso, CTA
             </p>
             <ol className="mk-stack--list">
               {latestCarousel.slides.map((slide) => (

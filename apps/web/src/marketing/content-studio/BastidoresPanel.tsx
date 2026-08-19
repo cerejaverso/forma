@@ -105,7 +105,6 @@ export function BastidoresPanel({ brandId }: Props) {
     <section className="mk-panel mk-reveal" aria-labelledby="content-studio-bastidores-title">
       <header className="mk-page-header">
         <div>
-          <p className="mk-eyebrow">{copy.eyebrow}</p>
           <h2 id="content-studio-bastidores-title">{copy.title}</h2>
           <p className="mk-page-lede">{copy.lede}</p>
         </div>

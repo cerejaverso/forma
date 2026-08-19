@@ -11,7 +11,6 @@ type Props = {
 }
 
 const copy = {
-  eyebrow: 'Testes criativos',
   title: 'Board de testes',
   lede: 'Cada célula é uma hipótese (hook × formato × CTA) com critério de winner e status no ciclo.',
   generateCta: 'Propor matriz de testes',
@@ -29,6 +28,14 @@ const statuses: CreativeTestStatus[] = [
   'published',
   'measured',
 ]
+
+const statusLabel: Record<CreativeTestStatus, string> = {
+  hypothesis: 'Hipótese',
+  creative_ready: 'Criativo pronto',
+  exported: 'Exportada',
+  published: 'Publicada',
+  measured: 'Resultados',
+}
 
 /**
  * Board de testes criativos — skill creative_test_matrix + lifecycle científico.
@@ -88,7 +95,6 @@ export function CreativeTestBoardPanel({ brandId, campaignId, notify }: Props) {
     <section className="mk-panel mk-reveal" aria-labelledby="creative-test-board-title">
       <header className="mk-page-header">
         <div>
-          <p className="mk-eyebrow">{copy.eyebrow}</p>
           <h2 id="creative-test-board-title">{copy.title}</h2>
           <p className="mk-page-lede">{copy.lede}</p>
         </div>
@@ -128,7 +134,7 @@ export function CreativeTestBoardPanel({ brandId, campaignId, notify }: Props) {
                     aria-label="Status do teste"
                   >
                     {statuses.map((status) => (
-                      <option key={status} value={status}>{status}</option>
+                      <option key={status} value={status}>{statusLabel[status]}</option>
                     ))}
                   </select>
                 </div>

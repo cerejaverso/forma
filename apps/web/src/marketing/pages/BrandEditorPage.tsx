@@ -4,8 +4,6 @@ import {
   Check,
   Globe2,
   Link2,
-  Save,
-  Search,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { MetaConnection } from '@forma/contracts'
@@ -30,7 +28,8 @@ import {
   validateSocialProfiles,
   type SocialProfileValues,
 } from '../socialProfiles'
-import { Link, navigate, setNavigationGuard } from '../routes'
+import { useBlocker } from 'react-router'
+import { Link, navigate } from '../routes'
 import {
   type BrandInput,
   type BrandResearchReport,
@@ -104,7 +103,7 @@ const emptyBrand: BrandInput = {
 }
 
 function afterApprovePath(brandId: string) {
-  return `/app/brands/${brandId}/edit#conteudo`
+  return `/app/brands/${brandId}/edit/conteudo`
 }
 
 export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: string; initialStep?: 'research'; notify: Notify }) {
@@ -191,10 +190,7 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
   }, [applyLoadedBrand, brandId, initialStep])
 
   useEffect(() => {
-    if (!effectiveBrandId) {
-      setMetaConnection(null)
-      return
-    }
+    if (!effectiveBrandId || step !== seedStep) return
     let cancelled = false
     void marketingApi.metaConnection(effectiveBrandId)
       .then((connection) => {
@@ -206,25 +202,27 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
     return () => {
       cancelled = true
     }
-  }, [effectiveBrandId])
+  }, [effectiveBrandId, step])
+
+  const blocker = useBlocker(reportDirty)
 
   useEffect(() => {
     if (!reportDirty) return
-    const message = 'Salve ou aprove as alterações do relatório antes de sair.'
-    const removeGuard = setNavigationGuard({
-      shouldBlock: (destination, origin) => destination !== origin,
-      onBlocked: () => notify(message, 'error'),
-    })
     const protectUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault()
       event.returnValue = ''
     }
     window.addEventListener('beforeunload', protectUnload)
     return () => {
-      removeGuard()
       window.removeEventListener('beforeunload', protectUnload)
     }
-  }, [notify, reportDirty])
+  }, [reportDirty])
+
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return
+    notify('Salve ou aprove as alterações do relatório antes de sair.', 'error')
+    blocker.reset()
+  }, [blocker, notify])
 
   useEffect(() => {
     if (research.status !== 'running' || !effectiveBrandId) return
@@ -618,22 +616,37 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
     }
   }
 
+  useEffect(() => {
+    const name = form.name.trim()
+    if (step === researchStep) {
+      document.title = name ? `Pesquisa · ${name} · Forma` : 'Pesquisa · Forma'
+    } else {
+      document.title = name ? `${name} · Forma` : 'Nova marca · Forma'
+    }
+    return () => {
+      document.title = 'Forma'
+    }
+  }, [form.name, step])
+
   if (loading) return <div className="mk-page"><Skeleton rows={8} /></div>
 
   const dossierOnly = research.reviewStatus === 'approved' && step === researchStep
 
   return (
     <form className="mk-page mk-wizard mk-brand-wizard" onSubmit={submit} noValidate>
-      <PageHeader
-        eyebrow={dossierOnly ? undefined : brandId ? 'Configurar marca' : 'Nova marca'}
-        title={dossierOnly ? (form.name || 'Pesquisa da marca') : brandId ? `Continue ${form.name || 'sua marca'}.` : 'Comece pela presença pública.'}
-        description={dossierOnly
-          ? undefined
-          : 'Nome e presença pública bastam. Conectar a Meta é opcional — e deixa a pesquisa mais precisa.'}
-        actions={dossierOnly && brandId ? (
-          <Link href={afterApprovePath(brandId)} className="mk-button mk-button--secondary"><ArrowLeft /><span>Revisar personas</span></Link>
-        ) : undefined}
-      />
+      {step === seedStep ? (
+        <PageHeader
+          title={brandId ? (form.name || 'Marca') : 'Nova marca'}
+          description="Nome e presença pública bastam. A pesquisa monta o resto."
+        />
+      ) : dossierOnly ? (
+        <PageHeader
+          title={form.name || 'Pesquisa da marca'}
+          actions={brandId ? (
+            <Link href={afterApprovePath(brandId)} className="mk-button mk-button--quiet"><ArrowLeft /><span>Revisar conteúdo</span></Link>
+          ) : undefined}
+        />
+      ) : null}
 
       {dossierOnly ? null : <nav className="mk-wizard-stepper mk-brand-stepper" aria-label="Etapas da marca">
         <div
@@ -659,7 +672,7 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
                   aria-current={index === step ? 'step' : undefined}
                   aria-label={`${index + 1}. ${item.label}${complete ? ', concluída' : index === step ? ', etapa atual' : ''}`}
                 >
-                  <span>{complete ? <Check aria-hidden="true" /> : String(index + 1).padStart(2, '0')}</span>
+                  <span>{complete ? <Check aria-hidden="true" /> : index + 1}</span>
                   <span><strong>{item.label}</strong><small>{item.description}</small></span>
                 </button>
               </li>
@@ -673,9 +686,8 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
       {step === seedStep ? (
         <section ref={stepPanel} tabIndex={-1} className="mk-wizard-panel mk-brand-panel mk-reveal" aria-labelledby="brand-seed-title">
           <div className="mk-wizard-panel__heading">
-            <p className="mk-eyebrow">Semente</p>
-            <h2 id="brand-seed-title">O mínimo para a pesquisa encontrar a marca.</h2>
-            <p>Público, voz, canais e personas vêm da pesquisa — você só revisa o que estiver errado.</p>
+            <h2 id="brand-seed-title">Presença pública</h2>
+            <p>Público, voz e canais saem da pesquisa. Aqui só o ponto de partida.</p>
           </div>
           <div className="mk-wizard-fields">
             <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
@@ -713,16 +725,15 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
           >
             <span><Link2 aria-hidden="true" /></span>
             <div>
-              <p className="mk-eyebrow">{metaConnected ? 'Conta Meta' : 'Opcional'}</p>
               <h3>
                 {metaConnected
-                  ? `Conectada${metaHandle ? ` · ${metaHandle}` : ''}`
-                  : 'Melhore os resultados conectando sua conta'}
+                  ? `Meta conectada${metaHandle ? ` · ${metaHandle}` : ''}`
+                  : 'Conectar Instagram e Facebook'}
               </h3>
               <p>
                 {metaConnected
                   ? 'Bio, site e posts recentes entram na pesquisa junto com a web pública.'
-                  : 'Instagram e Facebook oficiais dão bio, site e tom reais para o brief — sem inventar métricas.'}
+                  : 'Opcional. A conta oficial deixa o brief mais preciso — sem inventar métricas.'}
               </p>
               {metaNotice ? <p className="mk-brand-meta-boost__notice" role="status">{metaNotice}</p> : null}
               {!metaConnected ? (
@@ -735,19 +746,6 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
                   <ArrowRight aria-hidden="true" />
                 </button>
               ) : null}
-            </div>
-          </aside>
-
-          <aside className="mk-brand-research-slot" data-brand-research-slot aria-label="Próxima etapa: pesquisa">
-            <span><Search aria-hidden="true" /></span>
-            <div>
-              <p className="mk-eyebrow">Em seguida</p>
-              <h3>Pesquisa pública</h3>
-              <p>
-                {metaConnected
-                  ? 'A Forma cruza web pública com a conta Meta conectada e monta o brief + personas.'
-                  : 'A Forma cruza site e perfis, monta o relatório e sugere personas ICP para campanhas.'}
-              </p>
             </div>
           </aside>
         </section>
@@ -774,7 +772,7 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
             onSave={saveResearchReport}
             onApprove={approveResearchReport}
             onContinue={effectiveBrandId ? () => navigate(afterApprovePath(effectiveBrandId)) : undefined}
-            continueLabel="Revisar personas"
+            continueLabel="Revisar conteúdo"
             onContinueBrowsing={effectiveBrandId ? () => navigate(`/app/brands/${effectiveBrandId}`) : () => navigate('/app/brands')}
             onDirtyChange={handleReportDirtyChange}
           />
@@ -783,19 +781,9 @@ export function BrandEditorPage({ brandId, initialStep, notify }: { brandId?: st
 
       {step === seedStep ? (
         <footer className="mk-wizard-footer mk-brand-wizard-footer" aria-label="Navegação do formulário">
-          <span><small>Etapa 1 de {steps.length}</small><strong>{steps[seedStep].label}</strong></span>
           <div>
             <Button type="submit" loading={saving} disabled={metaConnecting}>
-              <Save aria-hidden="true" />
-              <span>
-                {brandId
-                  ? metaConnected
-                    ? 'Salvar e pesquisar com Meta'
-                    : 'Salvar e atualizar pesquisa'
-                  : metaConnected
-                    ? 'Pesquisar com Meta'
-                    : 'Salvar e pesquisar'}
-              </span>
+              <span>Pesquisar marca</span>
               <ArrowRight aria-hidden="true" />
             </Button>
           </div>

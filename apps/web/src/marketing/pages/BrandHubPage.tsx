@@ -9,37 +9,45 @@ import { BrandEditorPage } from './BrandEditorPage'
 export function BrandHubPage({ brandId, notify }: { brandId: string; notify: Notify }) {
   const [approved, setApproved] = useState<boolean | null>(null)
   const [error, setError] = useState('')
+  const [resolvedId, setResolvedId] = useState('')
 
   useEffect(() => {
     let active = true
-    setApproved(null)
-    setError('')
     marketingApi.brand(brandId)
       .then((brand) => {
         if (!active) return
+        setError('')
         setApproved(isBrandApproved(brand))
+        setResolvedId(brandId)
       })
       .catch((loadError) => {
         if (!active) return
         setError(toMessage(loadError))
         setApproved(false)
+        setResolvedId(brandId)
       })
     return () => { active = false }
   }, [brandId])
 
-  if (error) {
+  const stale = resolvedId !== brandId
+
+  if (error && !stale) {
     return (
       <div className="mk-page">
         <InlineError
           message={error}
           retry={() => {
             setError('')
-            setApproved(null)
+            setResolvedId('')
             marketingApi.brand(brandId)
-              .then((brand) => setApproved(isBrandApproved(brand)))
+              .then((brand) => {
+                setApproved(isBrandApproved(brand))
+                setResolvedId(brandId)
+              })
               .catch((loadError) => {
                 setError(toMessage(loadError))
                 setApproved(false)
+                setResolvedId(brandId)
               })
           }}
         />
@@ -47,7 +55,7 @@ export function BrandHubPage({ brandId, notify }: { brandId: string; notify: Not
     )
   }
 
-  if (approved === null) return <div className="mk-page"><Skeleton rows={8} /></div>
-  if (approved) return <BrandDashboardPage brandId={brandId} notify={notify} />
+  if (stale || approved === null) return <div className="mk-page"><Skeleton rows={8} /></div>
+  if (approved) return <BrandDashboardPage brandId={brandId} />
   return <BrandEditorPage brandId={brandId} notify={notify} />
 }

@@ -1,5 +1,5 @@
 /* Icon column: fixed box + center — Lucide glyphs vary in optical weight. */
-.mk-brand-settings__nav > button,
+.mk-brand-settings__nav > .mk-brand-settings__tab,
 .mk-brand-settings__dossier {
   grid-template-columns: 20px 1fr;
   align-items: center;
@@ -7,7 +7,7 @@
   padding: 10px;
 }
 
-.mk-brand-settings__nav > button > svg,
+.mk-brand-settings__nav > .mk-brand-settings__tab > svg,
 .mk-brand-settings__dossier > svg {
   width: 18px;
   height: 18px;

@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Navigate, NavLink, useLocation, useParams } from 'react-router'
 import { BrandLogoStudio, type PendingLogo } from '../BrandLogoStudio'
 import { marketingApi, toMessage } from '../api'
 import { setActiveBrand } from '../activeBrand'
@@ -21,7 +22,7 @@ import { isBrandApproved, researchStatusLabel } from '../brandHelpers'
 import { ContentStudioSection } from '../content-studio'
 import { prepareAsset } from '../files'
 import { IgAuditPanel } from '../ig-audit'
-import { Link, navigate } from '../routes'
+import { brandEditPath, isBrandSettingsTab, Link, navigate, tabFromHash } from '../routes'
 import { SocialProfilesField } from '../SocialProfilesField'
 import {
   emptySocialProfiles,
@@ -36,17 +37,20 @@ import { Button, ChannelPicker, Field, InlineError, Input, PageHeader, Skeleton,
 import { BrandIdentitySection } from '../identity'
 import './brand-settings-nav.css'
 
-const tabs = [
+const brandTabs = [
   { id: 'essencial', label: 'Essencial', icon: Shapes },
   { id: 'publico', label: 'Público & voz', icon: MessageSquareText },
   { id: 'identidade', label: 'Identidade', icon: Palette },
   { id: 'canais', label: 'Canais', icon: Radio },
-  { id: 'conexoes', label: 'Conexões', icon: Link2 },
   { id: 'conteudo', label: 'Conteúdo', icon: Users },
+] as const
+
+const laterTabs = [
+  { id: 'conexoes', label: 'Conexões', icon: Link2 },
   { id: 'ig-audit', label: 'Auditoria IG', icon: ClipboardCheck },
 ] as const
 
-type TabId = (typeof tabs)[number]['id']
+const tabs = [...brandTabs, ...laterTabs]
 
 const paletteSuggestions = [
   '#8F6CFF', '#F06F5B', '#F5EADD', '#2A1833', '#BCE6CD', '#E8B84A',
@@ -89,26 +93,19 @@ async function fetchSavedLogos(brandId: string) {
   return assets.filter((asset) => asset.kind === 'logo' || asset.kind === 'logo-variation')
 }
 
-function tabFromHash(): TabId {
-  const hash = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : ''
-  if (hash === 'conexoes' || hash === 'meta' || hash === 'identity') return 'conexoes'
-  if (hash === 'conteudo' || hash === 'content-studio' || hash === 'skills' || hash === 'marketing-skills') {
-    return 'conteudo'
-  }
-  if (hash === 'ig-audit' || hash === 'auditoria-ig') return 'ig-audit'
-  return 'essencial'
-}
-
 export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify: Notify }) {
-  const [tab, setTab] = useState<TabId>(tabFromHash)
+  const { tab: tabParam } = useParams()
+  const location = useLocation()
+  const hashTab = tabFromHash(location.hash)
+  const tab = isBrandSettingsTab(tabParam) ? tabParam : 'essencial'
   const [form, setForm] = useState<BrandInput>(emptyBrand)
   const [preferredTerms, setPreferredTerms] = useState('')
   const [forbiddenTerms, setForbiddenTerms] = useState('')
   const [socialProfiles, setSocialProfiles] = useState<SocialProfileValues>(() => emptySocialProfiles())
   const [pendingLogos, setPendingLogos] = useState<PendingLogo[]>([])
   const [savedLogos, setSavedLogos] = useState<Asset[]>([])
-  const [loadingSavedLogos, setLoadingSavedLogos] = useState(true)
   const [savedLogosError, setSavedLogosError] = useState('')
+  const [logosBrandId, setLogosBrandId] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -162,17 +159,22 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
   }, [brandId])
 
   useEffect(() => {
+    if (tab !== 'identidade') return
     let active = true
     fetchSavedLogos(brandId)
       .then((assets) => {
         if (!active) return
         setSavedLogos(assets)
         setSavedLogosError('')
+        setLogosBrandId(brandId)
       })
-      .catch((loadError) => { if (active) setSavedLogosError(toMessage(loadError)) })
-      .finally(() => { if (active) setLoadingSavedLogos(false) })
+      .catch((loadError) => {
+        if (!active) return
+        setSavedLogosError(toMessage(loadError))
+        setLogosBrandId(brandId)
+      })
     return () => { active = false }
-  }, [brandId])
+  }, [brandId, tab])
 
   const set = <K extends keyof BrandInput>(key: K, value: BrandInput[K]) => setForm((current) => ({ ...current, [key]: value }))
 
@@ -182,6 +184,7 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
     if (right.id === principalLogoId) return 1
     return 0
   }), [principalLogoId, savedLogos])
+  const loadingSavedLogos = tab === 'identidade' && logosBrandId !== brandId
 
   const addPaletteColor = () => {
     const palette = form.palette ?? []
@@ -208,9 +211,9 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
     if (message) {
       setError(message)
       notify(message, 'error')
-      if (message.includes('canal')) setTab('canais')
-      else if (message.includes('cores')) setTab('identidade')
-      else setTab('essencial')
+      if (message.includes('canal')) navigate(brandEditPath(brandId, 'canais'))
+      else if (message.includes('cores')) navigate(brandEditPath(brandId, 'identidade'))
+      else navigate(brandEditPath(brandId, 'essencial'))
       return
     }
 
@@ -264,7 +267,18 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
     }
   }
 
+  useEffect(() => {
+    const name = form.name.trim()
+    const section = tabs.find((item) => item.id === tab)?.label ?? 'Marca'
+    document.title = name ? `${section} · ${name} · Forma` : `${section} · Forma`
+    return () => {
+      document.title = 'Forma'
+    }
+  }, [form.name, tab])
+
   if (loading) return <div className="mk-page"><Skeleton rows={8} /></div>
+  if (hashTab) return <Navigate to={brandEditPath(brandId, hashTab)} replace />
+  if (!isBrandSettingsTab(tabParam)) return <Navigate to={brandEditPath(brandId, 'essencial')} replace />
 
   const activeTab = tabs.find((item) => item.id === tab) ?? tabs[0]
 
@@ -286,33 +300,40 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
 
       <div className="mk-brand-settings__layout">
         <nav className="mk-brand-settings__nav" aria-label="Seções da marca">
-          {tabs.map((item) => {
+          <p className="mk-brand-settings__group">Marca</p>
+          {brandTabs.map((item) => {
             const Icon = item.icon
             return (
-              <button
+              <NavLink
                 key={item.id}
-                type="button"
-                className={item.id === tab ? 'is-current' : undefined}
-                onClick={() => {
-                  setError('')
-                  setTab(item.id)
-                  if (item.id === 'conexoes') {
-                    window.history.replaceState(null, '', '#conexoes')
-                  } else if (item.id === 'conteudo') {
-                    window.history.replaceState(null, '', '#conteudo')
-                  } else if (item.id === 'ig-audit') {
-                    window.history.replaceState(null, '', '#ig-audit')
-                  } else if (window.location.hash) {
-                    window.history.replaceState(null, '', window.location.pathname + window.location.search)
-                  }
-                }}
+                to={brandEditPath(brandId, item.id)}
+                className={({ isActive }) => `mk-brand-settings__tab${isActive ? ' is-current' : ''}`}
                 aria-current={item.id === tab ? 'page' : undefined}
+                onClick={() => setError('')}
               >
                 <Icon aria-hidden="true" size={18} strokeWidth={1.7} />
                 <span>
                   <strong>{item.label}</strong>
                 </span>
-              </button>
+              </NavLink>
+            )
+          })}
+          <p className="mk-brand-settings__group">Conta e auditoria</p>
+          {laterTabs.map((item) => {
+            const Icon = item.icon
+            return (
+              <NavLink
+                key={item.id}
+                to={brandEditPath(brandId, item.id)}
+                className={({ isActive }) => `mk-brand-settings__tab${isActive ? ' is-current' : ''}`}
+                aria-current={item.id === tab ? 'page' : undefined}
+                onClick={() => setError('')}
+              >
+                <Icon aria-hidden="true" size={18} strokeWidth={1.7} />
+                <span>
+                  <strong>{item.label}</strong>
+                </span>
+              </NavLink>
             )
           })}
           <Link href={`/app/brands/${brandId}/research`} className="mk-brand-settings__dossier">
@@ -341,11 +362,7 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
             </section>
           ) : (
           <form onSubmit={(event) => void submit(event)} noValidate>
-          <section className="mk-brand-settings__panel mk-reveal" aria-labelledby="brand-settings-title">
-            <header className="mk-brand-settings__panel-heading">
-              <h2 id="brand-settings-title">{activeTab.label}</h2>
-            </header>
-
+          <section className="mk-brand-settings__panel mk-reveal" aria-label={activeTab.label}>
             {tab === 'essencial' ? (
               <div className="mk-wizard-fields">
                 <div className="mk-form-grid mk-form-grid--2 mk-brand-field-grid">
@@ -455,10 +472,10 @@ export function BrandSettingsPage({ brandId, notify }: { brandId: string; notify
 
           <footer className="mk-brand-settings__footer" aria-label="Salvar alterações">
             <Button type="button" variant="quiet" onClick={(event) => void submit(event, true)} loading={saving}>
-              <Search aria-hidden="true" /><span>Salvar e atualizar pesquisa</span>
+              <Search aria-hidden="true" /><span>Atualizar pesquisa</span>
             </Button>
             <Button type="submit" loading={saving}>
-              <Save aria-hidden="true" /><span>Salvar alterações</span>
+              <Save aria-hidden="true" /><span>Salvar</span>
             </Button>
           </footer>
           </form>

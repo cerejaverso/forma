@@ -3,7 +3,6 @@ import {
   BookOpen,
   CheckCircle2,
   CircleHelp,
-  Compass,
   ExternalLink,
   FileText,
   Globe2,
@@ -12,7 +11,6 @@ import {
   Save,
   Search,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react'
 import {
   useLayoutEffect,
@@ -369,20 +367,19 @@ function IdleResearch({ brandName, onResearch, busy }: Pick<BrandResearchPanelPr
   return (
     <div className="mkr-state mkr-state--idle">
       <div className="mkr-state__copy">
-        <p className="mkr-kicker"><Compass aria-hidden="true" /> Briefing vivo</p>
-        <h2>Antes de criar, a gente precisa entender a marca de verdade.</h2>
+        <h2>Pesquise a presença pública da marca.</h2>
         <p>
           {brandName
-            ? `Vamos cruzar o que você contou sobre ${brandName} com a presença pública — site, redes, concorrentes — e devolver um brief editável.`
-            : 'Vamos cruzar o briefing com a presença pública da marca e devolver um brief editável, pronto para aprovar.'}
+            ? `Cruzamos o que você informou sobre ${brandName} com site, redes e concorrentes — e devolvemos um brief para revisar.`
+            : 'Cruzamos a semente com a presença pública e devolvemos um brief editável.'}
         </p>
         <ResearchAction onResearch={onResearch} busy={busy} />
-        <small>Roda em segundo plano. Você pode sair e volta quando avisarmos.</small>
+        <small>Roda em segundo plano. Pode sair — avisamos quando terminar.</small>
       </div>
       <ol className="mkr-scope" aria-label="O que a pesquisa entrega">
-        <li><span>01</span><div><strong>Leitura de mercado</strong><p>Categoria, concorrentes e espaços em branco.</p></div></li>
-        <li><span>02</span><div><strong>Públicos e canais</strong><p>Dores, objeções, jornada e onde aparecer.</p></div></li>
-        <li><span>03</span><div><strong>Prioridades</strong><p>Cuidados e próximos testes, sem enrolação.</p></div></li>
+        <li><div><strong>Mercado</strong><p>Categoria, concorrentes e espaços em branco.</p></div></li>
+        <li><div><strong>Públicos e canais</strong><p>Dores, objeções e onde aparecer.</p></div></li>
+        <li><div><strong>Prioridades</strong><p>O que fazer agora para montar campanha.</p></div></li>
       </ol>
     </div>
   )
@@ -392,7 +389,7 @@ function LiveDraft({ draft }: { draft: string }) {
   if (!draft.trim()) {
     return (
       <div className="mkr-live-empty">
-        <Sparkles aria-hidden="true" />
+        <FileText aria-hidden="true" />
         <p>A primeira leitura aparece aqui assim que as evidências começam a convergir.</p>
       </div>
     )
@@ -417,9 +414,8 @@ function RunningResearch({ live, startedAt, onContinueBrowsing }: Pick<BrandRese
         {stageDetail.label}. {latestBatch ? `${latestBatch.label} pronto.` : stageDetail.description}
       </span>
       <header className="mkr-live__header">
-        <span className="mkr-orbit" aria-hidden="true"><Search /></span>
+        <span className="mkr-live__pulse" aria-hidden="true"><span className="mkr-spinner" /></span>
         <div>
-          <p className="mkr-kicker">Processando contexto</p>
           <h2>{stageDetail.label}</h2>
           <p>
             {latestBatch && stage === 'finalizing'
@@ -445,7 +441,7 @@ function RunningResearch({ live, startedAt, onContinueBrowsing }: Pick<BrandRese
         <nav className="mkr-live__outline" aria-label="Seções encontradas no brief">
           <p>Estrutura</p>
           {headings.length ? (
-            <ol>{headings.map((heading, index) => <li key={heading}><span>{String(index + 1).padStart(2, '0')}</span>{heading}</li>)}</ol>
+            <ol>{headings.map((heading) => <li key={heading}>{heading}</li>)}</ol>
           ) : <small>A estrutura aparece conforme a síntese avança.</small>}
           {batches.length ? (
             <div className="mkr-live__batches" aria-label="Lotes da síntese">
@@ -489,8 +485,7 @@ function FailedResearch({ error, onResearch, busy }: Pick<BrandResearchPanelProp
     <div className="mkr-state mkr-state--failed" role="alert">
       <span className="mkr-error-mark" aria-hidden="true"><AlertTriangle /></span>
       <div>
-        <p className="mkr-kicker">Pesquisa interrompida</p>
-        <h2>O brief ainda não foi concluído.</h2>
+        <h2>A pesquisa não terminou.</h2>
         <p>{error?.trim() || 'Não foi possível reunir as fontes agora. Seus dados da marca continuam salvos.'}</p>
         <ResearchAction onResearch={onResearch} busy={busy} retry />
       </div>
@@ -509,7 +504,7 @@ function ReportSources({ sources, open = false }: { sources: BrandResearchSource
           const host = href ? new URL(href).hostname.replace(/^www\./, '') : null
           return (
             <li id={sourceAnchor(index)} key={`${source.url}-${index}`}>
-              <span>{String(index + 1).padStart(2, '0')}</span>
+              <span>{index + 1}</span>
               <div>{href ? <a href={href} target="_blank" rel="noopener noreferrer"><strong>{source.title}</strong><ExternalLink aria-hidden="true" /></a> : <strong>{source.title}</strong>}<p>{[sourceTypeLabels[source.type], host].filter(Boolean).join(' · ')}</p></div>
             </li>
           )
@@ -519,15 +514,13 @@ function ReportSources({ sources, open = false }: { sources: BrandResearchSource
   )
 }
 
-function InsightEditor({ insight, index, sources, onChange }: {
+function InsightEditor({ insight, sources, onChange }: {
   insight: BrandResearchInsight
-  index: number
   sources: BrandResearchSource[]
   onChange: (insight: BrandResearchInsight) => void
 }) {
   return (
     <article className="mkr-insight-editor">
-      <header><span>{String(index + 1).padStart(2, '0')}</span></header>
       <TextField label="Observação" value={insight.statement} onChange={(statement) => onChange({ ...insight, statement })} multiline />
       {'implication' in insight && insight.implication !== undefined ? <TextField label="Implicação" value={insight.implication} onChange={(implication) => onChange({ ...insight, implication })} multiline /> : null}
       <EvidenceMeta evidence={insight.evidence} confidence={insight.confidence} sourceUrls={insight.sourceUrls} sources={sources} />
@@ -548,7 +541,7 @@ function GenericSectionEditor({ title, description, section, sources, onChange }
       <TextField label="Síntese" value={section.summary} onChange={(summary) => onChange({ ...section, summary })} multiline />
       <div className="mkr-editor-insights">
         <div className="mkr-editor-subheading"><strong>Observações</strong><small>{section.insights.length}</small></div>
-        {section.insights.map((insight, index) => <InsightEditor key={index} insight={insight} index={index} sources={sources} onChange={(next) => onChange({ ...section, insights: section.insights.map((item, itemIndex) => itemIndex === index ? next : item) })} />)}
+        {section.insights.map((insight, index) => <InsightEditor key={index} insight={insight} sources={sources} onChange={(next) => onChange({ ...section, insights: section.insights.map((item, itemIndex) => itemIndex === index ? next : item) })} />)}
       </div>
     </section>
   )
@@ -566,7 +559,7 @@ function AudienceSegmentsEditor({ segments, sources, onChange }: {
       <div className="mkr-editor-cards">
         {segments.map((segment, index) => (
           <article className="mkr-structured-card" key={segment.id}>
-            <header><span>{String(index + 1).padStart(2, '0')}</span><strong>{segment.name}</strong></header>
+            <header><strong>{segment.name}</strong></header>
             <TextField label="Nome do segmento" value={segment.name} onChange={(name) => update(index, { ...segment, name })} />
             <TextField label="Quem é e em que contexto está" value={segment.summary} onChange={(summary) => update(index, { ...segment, summary })} multiline />
             <div className="mkr-editor-grid">
@@ -596,7 +589,7 @@ function CompetitorAnalysisEditor({ analysis, sources, onChange }: {
       <div className="mkr-editor-cards">
         {analysis.competitors.map((competitor, index) => (
           <article className="mkr-structured-card" key={competitor.id}>
-            <header><span>{String(index + 1).padStart(2, '0')}</span><strong>{competitor.name}</strong></header>
+            <header><strong>{competitor.name}</strong></header>
             <div className="mkr-editor-grid">
               <TextField label="Concorrente" value={competitor.name} onChange={(name) => updateCompetitor(index, { ...competitor, name })} />
               <SelectField label="Relação competitiva" value={competitor.kind} options={[{ value: 'direct', label: 'Direto' }, { value: 'indirect', label: 'Indireto' }, { value: 'aspirational', label: 'Aspiracional' }]} onChange={(kind) => updateCompetitor(index, { ...competitor, kind })} />
@@ -624,7 +617,7 @@ function ChannelAnalysisEditor({ channels, onChange }: {
       <div className="mkr-editor-cards">
         {channels.map((channel, index) => (
           <article className="mkr-structured-card" key={channel.id}>
-            <header><span>{String(index + 1).padStart(2, '0')}</span><strong>{channel.channel}</strong></header>
+            <header><strong>{channel.channel}</strong></header>
             <div className="mkr-editor-grid">
               <TextField label="Canal" value={channel.channel} onChange={(value) => update(index, { ...channel, channel: value })} />
               <SelectField label="Papel no funil" value={channel.funnelRole} options={[{ value: 'awareness', label: 'Descoberta' }, { value: 'consideration', label: 'Consideração' }, { value: 'conversion', label: 'Conversão' }, { value: 'retention', label: 'Retenção' }, { value: 'multi-stage', label: 'Mais de uma etapa' }]} onChange={(funnelRole) => update(index, { ...channel, funnelRole })} />
@@ -650,7 +643,7 @@ function PrioritiesEditor({ priorities, onChange }: {
       <div className="mkr-editor-cards">
         {priorities.map((priority, index) => (
           <article className="mkr-structured-card" key={priority.id}>
-            <header><span>{String(index + 1).padStart(2, '0')}</span><strong>{priority.title}</strong></header>
+            <header><strong>{priority.title}</strong></header>
             <TextField label="Prioridade" value={priority.title} onChange={(title) => update(index, { ...priority, title })} />
             <TextField label="Por que isso importa" value={priority.rationale} onChange={(rationale) => update(index, { ...priority, rationale })} multiline />
             <TextField label="Próximo passo concreto" value={priority.nextStep} onChange={(nextStep) => update(index, { ...priority, nextStep })} multiline />
@@ -663,7 +656,7 @@ function PrioritiesEditor({ priorities, onChange }: {
   )
 }
 
-function sectionDescriptors(_report: BrandResearchReport): SectionDescriptor[] {
+function sectionDescriptors(): SectionDescriptor[] {
   return [
     { id: 'executiveSummary', label: 'Leitura executiva', description: 'A síntese que orienta o brief.' },
     ...baseGenericSections.slice(0, 1),
@@ -710,7 +703,7 @@ function ReportWorkspace({ report, generatedAt, reviewStatus, reviewedAt, saving
   const [actionError, setActionError] = useState('')
   const editorRef = useRef<HTMLElement>(null)
 
-  const sections = useMemo(() => sectionDescriptors(draft), [draft])
+  const sections = useMemo(() => sectionDescriptors(), [])
   const availableReadingTabs = useMemo(
     () => readingTabs.filter((tab) => reportTabToMarkdown(draft, tab.id).trim().length > 0),
     [draft],
@@ -849,10 +842,10 @@ function ReportWorkspace({ report, generatedAt, reviewStatus, reviewedAt, saving
           <nav className="mkr-review-outline" aria-label="Seções do brief">
             <p>Seções</p>
             <ol>
-              {sections.map((section, index) => (
+              {sections.map((section) => (
                 <li key={section.id} className={section.id === effectiveActiveSection ? 'is-current' : ''}>
                   <button type="button" onClick={() => selectSection(section.id)} aria-controls="brand-research-editor" aria-current={section.id === effectiveActiveSection ? 'location' : undefined}>
-                    <span>{String(index + 1).padStart(2, '0')}</span><span><strong>{section.label}</strong></span>
+                    <strong>{section.label}</strong>
                   </button>
                 </li>
               ))}
@@ -873,7 +866,7 @@ function ReportWorkspace({ report, generatedAt, reviewStatus, reviewedAt, saving
         <div>
           {approved && !dirty && onContinue ? (
             <button className="mkr-action mkr-action--primary" type="button" onClick={onContinue}>
-              <Sparkles aria-hidden="true" /><span>{continueLabel ?? 'Planejar campanha'}</span>
+              <CheckCircle2 aria-hidden="true" /><span>{continueLabel ?? 'Planejar campanha'}</span>
             </button>
           ) : (
             <>
@@ -897,7 +890,7 @@ function ReadyResearch(props: Pick<BrandResearchPanelProps, 'report' | 'generate
     return (
       <div className="mkr-state mkr-state--failed">
         <span className="mkr-error-mark" aria-hidden="true"><CircleHelp /></span>
-        <div><p className="mkr-kicker">Pesquisa concluída sem contexto</p><h2>Não houve material suficiente para montar o brief.</h2><p>Confira se o site e os perfis públicos estão corretos e tente novamente.</p><ResearchAction onResearch={props.onResearch} busy={false} retry /></div>
+        <div><h2>Não deu para montar o brief.</h2><p>Confira se o site e os perfis públicos estão corretos e tente de novo.</p><ResearchAction onResearch={props.onResearch} busy={false} retry /></div>
       </div>
     )
   }
